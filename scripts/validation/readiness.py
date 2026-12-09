@@ -410,12 +410,15 @@ def validate_internal_links(root: Path) -> list[Check]:
             try:
                 dest = raw.resolve()
                 dest.relative_to(root.resolve())
-                # Walk lexical components as well: a link that points back inside is still a symlink.
-                import os
-                lexical = Path(os.path.abspath(raw))
-                parts = lexical.relative_to(root.resolve()).parts
-                if any(root.resolve().joinpath(*parts[:i]).is_symlink() for i in range(1, len(parts) + 1)):
-                    raise ValueError("symbolic link")
+                # Resolve the root once, but walk relative path components without
+                # normalizing away symlinks or '..' (temporary roots can themselves
+                # have symlinked ancestors on macOS and Windows).
+                cursor = root.resolve()
+                for part in raw.relative_to(root).parts:
+                    cursor = cursor.parent if part == ".." else cursor / part
+                    cursor.relative_to(root.resolve())
+                    if cursor.is_symlink():
+                        raise ValueError("symbolic link")
             except (ValueError, OSError, RuntimeError):
                 checks.append(Check(f"link:{md.relative_to(root)}", "FAIL", f"unsafe relative link: {target}"))
                 continue

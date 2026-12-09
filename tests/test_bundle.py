@@ -562,3 +562,19 @@ class ContainmentTests(unittest.TestCase):
             result = validate_distribution(root, mod.load_json(ROOT / "POLICY_CONTRACT.json"))
             self.assertEqual("FAIL", result["status"])
             self.assertTrue(result["symlinks"])
+
+
+    def test_valid_links_under_symlinked_parent(self):
+        from scripts.validation.readiness import validate_internal_links
+        with tempfile.TemporaryDirectory() as td:
+            parent = Path(td) / "real"
+            root = parent / "bundle"
+            root.mkdir(parents=True)
+            (root / "README.md").write_text("[valid](AGENTS.md)", encoding="utf-8")
+            (root / "AGENTS.md").write_text("policy", encoding="utf-8")
+            alias = Path(td) / "alias"
+            try:
+                alias.symlink_to(parent, target_is_directory=True)
+            except OSError:
+                self.skipTest("symlinks unavailable")
+            self.assertEqual("PASS", validate_internal_links(alias / "bundle")[0].status)
