@@ -45,9 +45,9 @@ _KUBECTL_DELETE_SIGNATURE = re.compile(
     r"\bkubectl\s+" + _KUBECTL_OPTIONS + r"delete\s+" + _KUBECTL_OPTIONS
     + r"([a-z0-9.-]+(?:,[a-z0-9.-]+)*)\b", re.I)
 # Only suppress plainly literal echo/printf arguments. Shell expansions,
-# substitutions, redirections and executable wrappers remain visible.
+# substitutions, pipes, redirections and executable wrappers remain visible.
 _LITERAL_OUTPUT = re.compile(
-    r"""(^|[;&|\n])\s*(?:echo|printf)\s+(?:(?:'[^']*'|"[^"$`]*"|[-\w./:%]+)(?:[ \t]+|(?=[;&|\n]|$)))+(?=[;&|\n]|$)""",
+    r"""(^|[;&|\n])\s*(?:echo|printf)\s+(?:(?:'[^']*'|"[^"$`]*"|[-\w./:%]+)(?:[ \t]+|(?=[;&|\n]|$)))+(?=[;&\n]|$)""",
     re.I,
 )
 
