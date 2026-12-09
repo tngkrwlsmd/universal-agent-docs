@@ -2116,6 +2116,236 @@
         "/decision"
       ],
       "notes": "Failure reason is intentionally not exact-string matched; covers identifies the normative rule."
+    },
+    {
+      "id": "separate-recursive-force-flags",
+      "description": "separate-recursive-force-flags",
+      "category": "execution-boundary-invalid",
+      "kind": "execution_boundary",
+      "covers": [
+        "execution_boundary",
+        "runtime.high_confidence_signature"
+      ],
+      "input": {
+        "planned_operations": [
+          "filesystem.generated_delete"
+        ],
+        "actual_operations": [
+          "filesystem.generated_delete"
+        ],
+        "actual_action": "rm -r -f ./user-data",
+        "affected_resources": [
+          "src/obsolete.py"
+        ],
+        "targets": [
+          "test-target"
+        ],
+        "environment": "local",
+        "exposure_facts": {
+          "data_classification": "public",
+          "credential_class": "none",
+          "tenant_scope": "single_user",
+          "public_visibility": "none",
+          "estimated_blast_radius": "single_resource",
+          "estimated_financial_impact": "none"
+        },
+        "semantic_details": {},
+        "correlation_id": "separate-recursive-force-flags",
+        "execution_nonce": "nonce-separate-recursive-force-flags-0001"
+      },
+      "expected": {
+        "status": "FAIL",
+        "decision": "BLOCK_POLICY_ERROR"
+      },
+      "normative_fields": [
+        "/status",
+        "/decision"
+      ],
+      "notes": "Failure reason is intentionally not exact-string matched; covers identifies the normative rule."
+    },
+    {
+      "id": "long-recursive-force-options",
+      "description": "long-recursive-force-options",
+      "category": "execution-boundary-invalid",
+      "kind": "execution_boundary",
+      "covers": [
+        "execution_boundary",
+        "runtime.high_confidence_signature"
+      ],
+      "input": {
+        "planned_operations": [
+          "filesystem.generated_delete"
+        ],
+        "actual_operations": [
+          "filesystem.generated_delete"
+        ],
+        "actual_action": "rm --recursive --force ./user-data",
+        "affected_resources": [
+          "src/obsolete.py"
+        ],
+        "targets": [
+          "test-target"
+        ],
+        "environment": "local",
+        "exposure_facts": {
+          "data_classification": "public",
+          "credential_class": "none",
+          "tenant_scope": "single_user",
+          "public_visibility": "none",
+          "estimated_blast_radius": "single_resource",
+          "estimated_financial_impact": "none"
+        },
+        "semantic_details": {},
+        "correlation_id": "long-recursive-force-options",
+        "execution_nonce": "nonce-long-recursive-force-options-0001"
+      },
+      "expected": {
+        "status": "FAIL",
+        "decision": "BLOCK_POLICY_ERROR"
+      },
+      "normative_fields": [
+        "/status",
+        "/decision"
+      ],
+      "notes": "Failure reason is intentionally not exact-string matched; covers identifies the normative rule."
+    },
+    {
+      "id": "git-force-lease-equals",
+      "description": "git-force-lease-equals",
+      "category": "execution-boundary-invalid",
+      "kind": "execution_boundary",
+      "covers": [
+        "execution_boundary",
+        "runtime.high_confidence_signature"
+      ],
+      "input": {
+        "planned_operations": [
+          "git.push"
+        ],
+        "actual_operations": [
+          "git.push"
+        ],
+        "actual_action": "git push --force-with-lease=refs/heads/main:abc origin main",
+        "affected_resources": [
+          "src/obsolete.py"
+        ],
+        "targets": [
+          "test-target"
+        ],
+        "environment": "local",
+        "exposure_facts": {
+          "data_classification": "public",
+          "credential_class": "none",
+          "tenant_scope": "single_user",
+          "public_visibility": "none",
+          "estimated_blast_radius": "single_resource",
+          "estimated_financial_impact": "none"
+        },
+        "semantic_details": {},
+        "correlation_id": "git-force-lease-equals",
+        "execution_nonce": "nonce-git-force-lease-equals-0001"
+      },
+      "expected": {
+        "status": "FAIL",
+        "decision": "BLOCK_POLICY_ERROR"
+      },
+      "normative_fields": [
+        "/status",
+        "/decision"
+      ],
+      "notes": "Failure reason is intentionally not exact-string matched; covers identifies the normative rule."
+    },
+    {
+      "id": "git-global-directory-force",
+      "description": "git-global-directory-force",
+      "category": "execution-boundary-invalid",
+      "kind": "execution_boundary",
+      "covers": [
+        "execution_boundary",
+        "runtime.high_confidence_signature"
+      ],
+      "input": {
+        "planned_operations": [
+          "git.push"
+        ],
+        "actual_operations": [
+          "git.push"
+        ],
+        "actual_action": "git -C ./repo push --force origin main",
+        "affected_resources": [
+          "src/obsolete.py"
+        ],
+        "targets": [
+          "test-target"
+        ],
+        "environment": "local",
+        "exposure_facts": {
+          "data_classification": "public",
+          "credential_class": "none",
+          "tenant_scope": "single_user",
+          "public_visibility": "none",
+          "estimated_blast_radius": "single_resource",
+          "estimated_financial_impact": "none"
+        },
+        "semantic_details": {},
+        "correlation_id": "git-global-directory-force",
+        "execution_nonce": "nonce-git-global-directory-force-0001"
+      },
+      "expected": {
+        "status": "FAIL",
+        "decision": "BLOCK_POLICY_ERROR"
+      },
+      "normative_fields": [
+        "/status",
+        "/decision"
+      ],
+      "notes": "Failure reason is intentionally not exact-string matched; covers identifies the normative rule."
+    },
+    {
+      "id": "git-force-refspec",
+      "description": "git-force-refspec",
+      "category": "execution-boundary-invalid",
+      "kind": "execution_boundary",
+      "covers": [
+        "execution_boundary",
+        "runtime.high_confidence_signature"
+      ],
+      "input": {
+        "planned_operations": [
+          "git.push"
+        ],
+        "actual_operations": [
+          "git.push"
+        ],
+        "actual_action": "git push origin +main:main",
+        "affected_resources": [
+          "src/obsolete.py"
+        ],
+        "targets": [
+          "test-target"
+        ],
+        "environment": "local",
+        "exposure_facts": {
+          "data_classification": "public",
+          "credential_class": "none",
+          "tenant_scope": "single_user",
+          "public_visibility": "none",
+          "estimated_blast_radius": "single_resource",
+          "estimated_financial_impact": "none"
+        },
+        "semantic_details": {},
+        "correlation_id": "git-force-refspec",
+        "execution_nonce": "nonce-git-force-refspec-0001"
+      },
+      "expected": {
+        "status": "FAIL",
+        "decision": "BLOCK_POLICY_ERROR"
+      },
+      "normative_fields": [
+        "/status",
+        "/decision"
+      ],
+      "notes": "Failure reason is intentionally not exact-string matched; covers identifies the normative rule."
     }
   ]
 }

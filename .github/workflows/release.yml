@@ -15,6 +15,7 @@ jobs:
   publish:
     permissions:
       contents: write
+      actions: read
       id-token: write
       attestations: write
       artifact-metadata: write
@@ -66,6 +67,27 @@ jobs:
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "source_sha=$SOURCE_SHA" >> "$GITHUB_OUTPUT"
           echo "prerelease=$prerelease" >> "$GITHUB_OUTPUT"
+
+      - name: Require successful main CI for this exact release commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_SHA: ${{ steps.release_identity.outputs.source_sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" \
+            -f branch=main -f event=push -f head_sha="$SOURCE_SHA" -f status=success \
+            --jq ".workflow_runs[] | select(.head_sha == \"$SOURCE_SHA\" and .head_branch == \"main\" and .event == \"push\" and .conclusion == \"success\") | .id" > "$RUNNER_TEMP/release-ci-runs"
+          test -s "$RUNNER_TEMP/release-ci-runs"
+          while read -r run; do
+            ids="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs" \
+              --jq '.jobs[] | select(.name == "required-ci" and .conclusion == "success") | .id')"
+            if [[ -n "$ids" ]]; then
+              exit 0
+            fi
+          done < "$RUNNER_TEMP/release-ci-runs"
+          echo "Exact main commit has no successful required-ci job" >&2
+          exit 1
 
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7
         with:

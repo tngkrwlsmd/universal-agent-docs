@@ -183,6 +183,7 @@ TRUSTED_CORE_FILES = [
     "scripts/validation/runtime.py",
     "scripts/validation/integrity.py",
     "scripts/validation/readiness.py",
+    "scripts/validation/project_facts.py",
     "scripts/validation/bundle.py",
     "scripts/validation/distribution.py",
     "scripts/validation/approval.py",
@@ -232,6 +233,7 @@ CANONICAL_REQUIRED_FILES = [
     "scripts/validation/runtime.py",
     "scripts/validation/integrity.py",
     "scripts/validation/readiness.py",
+    "scripts/validation/project_facts.py",
     "scripts/validation/bundle.py",
     "scripts/validation/distribution.py",
     "scripts/validation/approval.py",
@@ -321,29 +323,9 @@ class Check:
     detail: str = ""
 
 
-def _reject_json_constant(value: str):
-    raise ValueError(f"non-finite JSON number: {value}")
-
-
-def _finite_json_float(value: str) -> float:
-    result = float(value)
-    if not math.isfinite(result):
-        raise ValueError(f"non-finite JSON number: {value}")
-    return result
-
-
-def _unique_json_object(pairs):
-    output = {}
-    for key, value in pairs:
-        if key in output:
-            raise ValueError(f"duplicate JSON object key: {key!r}")
-        output[key] = value
-    return output
-
-
 def load_json(path: Path):
-    with path.open("r", encoding="utf-8") as f:
-        return json.load(f, parse_constant=_reject_json_constant, parse_float=_finite_json_float, object_pairs_hook=_unique_json_object)
+    from .project_facts import strict_json
+    return strict_json(path.read_text(encoding="utf-8"))
 
 
 def _canonical_json_digest(value: object) -> str:

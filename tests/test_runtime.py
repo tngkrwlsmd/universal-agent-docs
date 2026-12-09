@@ -52,6 +52,16 @@ class ExecutionBoundaryTests(unittest.TestCase):
                 self.assertEqual("FAIL", result["status"], result)
                 self.assertIn(missing, result["hard_action_hint_gaps"], result)
 
+    def test_hard_signature_common_option_forms(self):
+        for action in ("git push --force-with-lease=refs/heads/main:abc origin main",
+                       "git -C ./repo push --force origin main", "git push origin +main:main"):
+            self.assertIn("git.destructive_change", mod.infer_hard_action_operations(action))
+        for action in ("rm -r -f ./user-data", "rm --recursive --force ./user-data"):
+            result = self.evaluate(["filesystem.generated_delete"], ["filesystem.generated_delete"],
+                                   action=action, targets=["sample"])
+            self.assertEqual("FAIL", result["status"])
+            self.assertIn("filesystem.delete", result["hard_action_hint_gaps"])
+
     def test_tracked_delete_requires_nonempty_string_recovery_revision(self):
         for revision in (False, 0, None, ""):
             with self.subTest(revision=revision):

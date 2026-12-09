@@ -123,6 +123,13 @@ class ApprovalAssertionTests(unittest.TestCase):
         self.assertEqual("INVALID", result["object_validity"], result)
         self.assertTrue(any("target" in x for x in result["errors"]), result)
 
+    def test_replay_inspection_does_not_create_ledger(self):
+        from validation.approval import _approval_replay_state
+        with tempfile.TemporaryDirectory() as temp:
+            registry = Path(temp) / "not-created" / "ledger.sqlite"
+            self.assertEqual(("UNUSED", None), _approval_replay_state(registry, "id", "nonce", "digest", consume=False))
+            self.assertFalse(registry.parent.exists())
+
     def test_consume_requires_valid_binding_and_correct_gate(self):
         boundary = self.boundary()
         payload = self.approval(boundary)

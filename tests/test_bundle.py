@@ -12,6 +12,13 @@ from unittest.mock import patch
 from tests.policy_test_support import ROOT, mod
 
 class BundleTests(unittest.TestCase):
+    def test_project_facts_strict_json_and_comment_evidence(self):
+        from validation.project_facts import parse_facts_text, _command_literal_is_active
+        for raw in ('{"a":1,"a":2}', '{"a":NaN}', '{"a":1e999}'):
+            with self.assertRaises(ValueError):
+                parse_facts_text("<!-- project-facts:start -->\n```json\n"+raw+"\n```\n<!-- project-facts:end -->")
+        self.assertFalse(_command_literal_is_active(Path("README.md"), "<!--\nrun-tests\n-->", "run-tests")[0])
+
     def test_bundle_scan_ignores_unmanaged_environment_but_checks_managed_files(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td) / "bundle"

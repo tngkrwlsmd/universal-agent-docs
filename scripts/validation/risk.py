@@ -29,14 +29,16 @@ def _concrete_targets(targets: Iterable[str]) -> tuple[list[str], list[str]]:
     return normalized, errors
 
 
+_GIT_PREFIX = r"""\bgit(?:\s+(?:-C|--git-dir|--work-tree)\s+(?:"[^"]*"|'[^']*'|[^\s;&|]+)|\s+--(?:git-dir|work-tree)=[^\s;&|]+)*\s+"""
 HARD_ACTION_SIGNATURES = (
-    (re.compile(r"\bgit\s+reset\s+--hard\b", re.I), "git.destructive_change"),
-    (re.compile(r"\bgit\s+push\b[^\n;&|]*(?:--force(?:-with-lease)?|-f)(?=[\s;&|]|$)", re.I), "git.destructive_change"),
+    (re.compile(_GIT_PREFIX + r"reset\b[^\n;&|]*\s--hard\b", re.I), "git.destructive_change"),
+    (re.compile(_GIT_PREFIX + r"push\b[^\n;&|]*?(?:\s(?:--force(?:-with-lease(?:=[^\s;&|]+)?)?|-f)(?=[\s;&|]|$)|\s\+[^\s;&|]+)", re.I), "git.destructive_change"),
     (re.compile(r"\bterraform\s+destroy\b", re.I), "cloud.resource_delete"),
     (re.compile(r"\baws\s+s3\s+rm\b[^\n;&|]*\s--recursive\b", re.I), "storage.object_delete"),
     (re.compile(r"\b(?:drop\s+(?:table|database)|truncate\s+table)\b", re.I), "database.destructive_change"),
 )
-_RM_RF_SIGNATURE = re.compile(r"(?<!\w)rm\s+(?:-[a-z]*r[a-z]*f[a-z]*|-[a-z]*f[a-z]*r[a-z]*)\s+([^;&|\n]+)", re.I)
+_RM_SIGNATURE = re.compile(r"(?<!\w)rm\s+([^;&|\n]+)", re.I)
+_RM_OPTION = re.compile(r"^(?:--recursive|--force|-[a-zA-Z]+)$")
 _GENERATED_DELETE_TARGET = re.compile(r"^(?:\./)?(?:build|dist|coverage|out|target|\.cache)(?:/)?$", re.I)
 _KUBECTL_DELETE_SIGNATURE = re.compile(r"\bkubectl\s+delete\s+([a-z0-9.-]+(?:,[a-z0-9.-]+)*)\b", re.I)
 
@@ -51,8 +53,22 @@ def infer_hard_action_operations(text: str) -> list[str]:
     """
     operations = [operation for pattern, operation in HARD_ACTION_SIGNATURES if pattern.search(text)]
 
-    for rm_match in _RM_RF_SIGNATURE.finditer(text):
-        raw_target = rm_match.group(1).strip().strip("'\"")
+    for rm_match in _RM_SIGNATURE.finditer(text):
+        tokens = rm_match.group(1).strip().split()
+        options, targets = [], []
+        for i, token in enumerate(tokens):
+            if token == "--":
+                targets = tokens[i + 1:]
+                break
+            if not _RM_OPTION.fullmatch(token):
+                targets = tokens[i:]
+                break
+            options.append(token)
+        recursive = any(o == "--recursive" or (not o.startswith("--") and "r" in o.casefold()) for o in options)
+        force = any(o == "--force" or (not o.startswith("--") and "f" in o) for o in options)
+        if not (recursive and force):
+            continue
+        raw_target = " ".join(targets).strip().strip("'\"")
         operation = "filesystem.generated_delete" if _GENERATED_DELETE_TARGET.fullmatch(raw_target) else "filesystem.delete"
         operations.append(operation)
 

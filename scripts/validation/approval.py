@@ -36,6 +36,19 @@ def _single_use_replay_state(registry: Path, identity: str, execution_nonce: str
     if kind not in {"approval", "override"}:
         raise ValueError("unsupported replay ledger kind")
     table, id_column = f"{kind}_consumption", f"{kind}_id"
+    if not consume:
+        if not registry.exists():
+            return "UNUSED", None
+        try:
+            conn = sqlite3.connect(registry.resolve().as_uri() + "?mode=ro", uri=True, timeout=10)
+            try:
+                exists = conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone()
+                row = conn.execute(f"SELECT 1 FROM {table} WHERE {id_column}=? OR execution_nonce=?", (identity, execution_nonce)).fetchone() if exists else None
+                return ("REPLAY_DETECTED", f"{id_column} or execution_nonce has already been consumed") if row else ("UNUSED", None)
+            finally:
+                conn.close()
+        except sqlite3.Error:
+            return "INVALID", "replay ledger is unavailable or invalid"
     registry.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(str(registry), timeout=10, isolation_level=None)
     try:
@@ -44,8 +57,6 @@ def _single_use_replay_state(registry: Path, identity: str, execution_nonce: str
         row = conn.execute(f"SELECT execution_nonce, action_digest FROM {table} WHERE {id_column}=? OR execution_nonce=?", (identity, execution_nonce)).fetchone()
         if row is not None:
             return "REPLAY_DETECTED", f"{id_column} or execution_nonce has already been consumed"
-        if not consume:
-            return "UNUSED", None
         try:
             conn.execute("BEGIN IMMEDIATE")
             row = conn.execute(f"SELECT 1 FROM {table} WHERE {id_column}=? OR execution_nonce=?", (identity, execution_nonce)).fetchone()
