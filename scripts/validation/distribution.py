@@ -153,7 +153,7 @@ def validate_distribution(path: Path, contract: dict, trusted_manifest: Path | N
             outside = []
         elif (path / canonical_root).is_dir():
             bundle_root = path / canonical_root
-            outside = [str(p.relative_to(path)).replace("\\", "/") for p in path.rglob("*") if p.is_file() and canonical_root not in p.relative_to(path).parts[:1]]
+            outside = [str(p.relative_to(path)).replace("\\", "/") for p in path.rglob("*") if canonical_root not in p.relative_to(path).parts[:1]]
         else:
             result = dict(base)
             result["detail"] = f"directory must be the bundle root or contain {canonical_root}/"
@@ -162,7 +162,8 @@ def validate_distribution(path: Path, contract: dict, trusted_manifest: Path | N
 
         names: list[str] = []
         entries: list[tuple[str, int, int]] = []
-        symlinks: list[str] = []
+        symlinks: list[str] = [name for name in outside if (path / name).is_symlink()]
+        unsafe_entries = []
         for p in bundle_root.rglob("*"):
             rel = str(p.relative_to(bundle_root)).replace("\\", "/")
             if p.is_symlink():
@@ -174,11 +175,14 @@ def validate_distribution(path: Path, contract: dict, trusted_manifest: Path | N
                 except OSError:
                     size = cfg["max_file_uncompressed_bytes"] + 1
                 entries.append((rel, size, -1))
-        if outside or symlinks:
+            elif not p.is_dir():
+                unsafe_entries.append(rel)
+        if outside or symlinks or unsafe_entries:
             result = dict(base)
             result["detail"] = "unsafe directory entries rejected before content validation"
             result["outside_root"] = sorted(outside)
             result["symlinks"] = sorted(symlinks)
+            result["unsafe_entries"] = sorted(unsafe_entries)
             return _distribution_result(**result)
         result = evaluate_bundle(bundle_root, names, entries)
         if release_manifest is not None:
@@ -219,6 +223,8 @@ def validate_distribution(path: Path, contract: dict, trusted_manifest: Path | N
                 symlinks.append(normalized)
                 continue
             if info.is_dir():
+                if normalized != canonical_root and not normalized.startswith(canonical_root + "/"):
+                    outside_root.append(normalized)
                 resource_entries.append((normalized, 0, -1))
                 continue
             all_normalized_files.append(normalized)

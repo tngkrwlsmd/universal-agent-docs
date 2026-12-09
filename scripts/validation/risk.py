@@ -33,8 +33,8 @@ _GIT_PREFIX = r"""\bgit(?:\s+(?:-C|--git-dir|--work-tree)\s+(?:"[^"]*"|'[^']*'|[
 HARD_ACTION_SIGNATURES = (
     (re.compile(_GIT_PREFIX + r"reset\b[^\n;&|]*\s--hard\b", re.I), "git.destructive_change"),
     (re.compile(_GIT_PREFIX + r"push\b[^\n;&|]*?(?:\s(?:--force(?:-with-lease(?:=[^\s;&|]+)?)?|-f)(?=[\s;&|]|$)|\s\+[^\s;&|]+)", re.I), "git.destructive_change"),
-    (re.compile(r"\bterraform\s+(?:-chdir(?:=|\s+)[^\s;&|]+\s+)?destroy\b", re.I), "cloud.resource_delete"),
-    (re.compile(r"\baws\s+s3\s+rm\b[^\n;&|]*\s--recursive\b", re.I), "storage.object_delete"),
+    (re.compile(r"""\bterraform\s+(?:-chdir(?:=|\s+)(?:\"[^\"]*\"|'[^']*'|[^\s;&|]+)\s+)?destroy\b""", re.I), "cloud.resource_delete"),
+    (re.compile(r"\baws\s+(?:[^\n;&|]*?\s+)?s3\s+rm\b[^\n;&|]*\s--recursive\b", re.I), "storage.object_delete"),
     (re.compile(r"\b(?:drop\s+(?:table|database)|truncate\s+table)\b", re.I), "database.destructive_change"),
 )
 _RM_SIGNATURE = re.compile(r"(?<!\w)rm\s+([^;&|\n]+)", re.I)
@@ -64,6 +64,8 @@ def infer_hard_action_operations(text: str) -> list[str]:
     operations = [operation for pattern, operation in HARD_ACTION_SIGNATURES if pattern.search(text)]
 
     for rm_match in _RM_SIGNATURE.finditer(text):
+        if re.search(r"\baws\s+[^;&|\n]*?\bs3\s+$", text[:rm_match.start()], re.I):
+            continue
         tokens = rm_match.group(1).strip().split()
         options, targets = [], []
         parsing_options = True
@@ -74,7 +76,7 @@ def infer_hard_action_operations(text: str) -> list[str]:
                 options.append(token)
             else:
                 targets.append(token)
-        recursive = any(o == "--recursive" or (not o.startswith("--") and "r" in o.casefold()) for o in options)
+        recursive = any((o.startswith("--r") and "--recursive".startswith(o)) or (not o.startswith("--") and "r" in o.casefold()) for o in options)
         if not recursive:
             continue
         raw_target = " ".join(targets).strip().strip("'\"")
@@ -82,8 +84,10 @@ def infer_hard_action_operations(text: str) -> list[str]:
         operations.append(operation)
 
     for kubectl_match in _KUBECTL_DELETE_SIGNATURE.finditer(text):
+        rest = re.split(r"[;&|\n]", text[kubectl_match.end():], maxsplit=1)[0]
+        bulk = bool(re.search(r"(?:^|\s)--all(?:=true)?(?=\s|$)", rest, re.I))
         for kind in kubectl_match.group(1).casefold().split(","):
-            operations.append("cloud.resource_change" if kind in {"pod", "pods"} else "cloud.resource_delete")
+            operations.append("cloud.resource_change" if kind in {"pod", "pods"} and not bulk else "cloud.resource_delete")
 
     return list(dict.fromkeys(operations))
 

@@ -34,11 +34,17 @@ def backoff_delay_seconds(failed_attempt: int, base_delay_seconds: int) -> int:
 
 
 def _run(command: list[str]) -> bool:
-    return subprocess.run(command, check=False).returncode == 0
+    try:
+        return subprocess.run(command, check=False, timeout=120).returncode == 0
+    except subprocess.TimeoutExpired:
+        return False
 
 
 def _require(command: list[str]) -> None:
-    subprocess.run(command, check=True)
+    try:
+        subprocess.run(command, check=True, timeout=120)
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError("release provenance verification timed out") from exc
 
 
 def _require_assets(asset_dir: Path) -> None:
@@ -59,20 +65,24 @@ def verify_release_attestation(
         raise ValueError("attempts must be >= 1")
     _require_assets(asset_dir)
 
+    tag_verified = False
+    pending = list(ASSET_NAMES)
     for attempt in range(1, attempts + 1):
-        verified = _run(["gh", "release", "verify", tag, "--repo", repo])
-        if verified:
+        if not tag_verified:
+            tag_verified = _run(["gh", "release", "verify", tag, "--repo", repo])
+        if tag_verified:
             commands = [
                 [
                     "gh", "release", "verify-asset", tag,
                     str(asset_dir / name), "--repo", repo,
                 ]
-                for name in ASSET_NAMES
+                for name in pending
             ]
             with ThreadPoolExecutor(max_workers=MAX_VERIFY_WORKERS) as workers:
-                verified = all(workers.map(_run, commands))
+                results = list(workers.map(_run, commands))
+            pending = [name for name, success in zip(pending, results) if not success]
 
-        if verified:
+        if tag_verified and not pending:
             print(f"immutable release attestation verified on attempt {attempt}")
             return
 

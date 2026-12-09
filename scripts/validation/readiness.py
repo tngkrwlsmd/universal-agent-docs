@@ -104,6 +104,16 @@ def git_reviewed_paths_unchanged(project_root: Path, reviewed_revision: str, pat
         return False, "reviewed_paths must be literal repository-relative paths"
     try:
         cmd = ["git", "-C", str(project_root)]
+        top = subprocess.run([*cmd, "rev-parse", "--show-toplevel"], capture_output=True,
+                             text=True, timeout=5, check=False)
+        if top.returncode or Path(top.stdout.strip()).resolve() != project_root.resolve():
+            return None, "project root is not the Git repository root"
+        flagged = subprocess.run([*cmd, "--literal-pathspecs", "ls-files", "-v", "-z", "--", *path_list],
+                                 capture_output=True, timeout=10, check=False)
+        if flagged.returncode:
+            return None, "Git index flags unavailable"
+        if any(entry[:1].islower() or entry[:1] == b"S" for entry in flagged.stdout.split(b"\0") if entry):
+            return None, "reviewed paths contain assume-unchanged or skip-worktree entries"
         resolved = subprocess.run([*cmd, "rev-parse", "--verify", "--end-of-options", reviewed_revision + "^{commit}"],
                                   capture_output=True, text=True, timeout=5, check=False)
         revision = resolved.stdout.strip()
@@ -425,8 +435,19 @@ def validate_internal_links(root: Path) -> list[Check]:
             if not dest.exists():
                 checks.append(Check(f"link:{md.relative_to(root)}", "FAIL", f"missing {target}"))
                 continue
-            if anchor and dest.suffix.lower() == ".md":
-                content = dest.read_text(encoding="utf-8")
+            if (anchor or dest.suffix.lower() == ".md") and not dest.is_file():
+                checks.append(Check(f"link:{md.relative_to(root)}", "FAIL", f"not a regular file: {target}"))
+                continue
+            if anchor.startswith("policy-") and dest.suffix.lower() == ".md":
+                try:
+                    with dest.open("rb") as handle:
+                        raw_content = handle.read(5_000_001)
+                    if len(raw_content) > 5_000_000:
+                        raise ValueError("anchor document exceeds read limit")
+                    content = raw_content.decode("utf-8")
+                except (OSError, UnicodeError, ValueError):
+                    checks.append(Check(f"anchor:{md.relative_to(root)}", "FAIL", f"unreadable anchor document: {target}"))
+                    continue
                 if f'id="{anchor}"' not in content and f"id='{anchor}'" not in content:
                     if anchor.startswith("policy-"):
                         checks.append(Check(f"anchor:{md.relative_to(root)}", "FAIL", f"missing #{anchor} in {dest.relative_to(root)}"))

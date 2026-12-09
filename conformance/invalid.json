@@ -2806,6 +2806,190 @@
         "/decision"
       ],
       "notes": "Failure reason is intentionally not exact-string matched; covers identifies the normative rule."
+    },
+    {
+      "id": "rm-abbreviated-recursive",
+      "description": "rm --recursiv dummy underreported",
+      "category": "execution-boundary-invalid",
+      "kind": "execution_boundary",
+      "covers": [
+        "execution_boundary",
+        "operation:filesystem.generated_delete",
+        "runtime.high_confidence_signature"
+      ],
+      "input": {
+        "planned_operations": [
+          "filesystem.generated_delete"
+        ],
+        "actual_operations": [
+          "filesystem.generated_delete"
+        ],
+        "actual_action": "rm --recursiv dummy",
+        "affected_resources": [
+          "infra/main.tf"
+        ],
+        "targets": [
+          "cloud/project-demo"
+        ],
+        "environment": "test",
+        "exposure_facts": {
+          "data_classification": "public",
+          "credential_class": "none",
+          "tenant_scope": "single_user",
+          "public_visibility": "none",
+          "estimated_blast_radius": "single_resource",
+          "estimated_financial_impact": "none"
+        },
+        "correlation_id": "conformance-rm-abbreviated-recursive",
+        "execution_nonce": "nonce-rm-abbreviated-recursive-00000001"
+      },
+      "expected": {
+        "status": "FAIL",
+        "decision": "BLOCK_POLICY_ERROR"
+      },
+      "normative_fields": [
+        "/status",
+        "/decision"
+      ],
+      "notes": "Failure reason is intentionally not exact-string matched; covers identifies the normative rule."
+    },
+    {
+      "id": "terraform-quoted-chdir",
+      "description": "terraform -chdir=\"dummy folder\" destroy underreported",
+      "category": "execution-boundary-invalid",
+      "kind": "execution_boundary",
+      "covers": [
+        "execution_boundary",
+        "operation:cloud.resource_change",
+        "runtime.high_confidence_signature"
+      ],
+      "input": {
+        "planned_operations": [
+          "cloud.resource_change"
+        ],
+        "actual_operations": [
+          "cloud.resource_change"
+        ],
+        "actual_action": "terraform -chdir=\"dummy folder\" destroy",
+        "affected_resources": [
+          "infra/main.tf"
+        ],
+        "targets": [
+          "cloud/project-demo"
+        ],
+        "environment": "test",
+        "exposure_facts": {
+          "data_classification": "public",
+          "credential_class": "none",
+          "tenant_scope": "single_user",
+          "public_visibility": "none",
+          "estimated_blast_radius": "single_resource",
+          "estimated_financial_impact": "none"
+        },
+        "correlation_id": "conformance-terraform-quoted-chdir",
+        "execution_nonce": "nonce-terraform-quoted-chdir-00000001"
+      },
+      "expected": {
+        "status": "FAIL",
+        "decision": "BLOCK_POLICY_ERROR"
+      },
+      "normative_fields": [
+        "/status",
+        "/decision"
+      ],
+      "notes": "Failure reason is intentionally not exact-string matched; covers identifies the normative rule."
+    },
+    {
+      "id": "aws-profile-recursive-delete",
+      "description": "aws --profile sample s3 rm s3://example --recursive underreported",
+      "category": "execution-boundary-invalid",
+      "kind": "execution_boundary",
+      "covers": [
+        "execution_boundary",
+        "operation:filesystem.delete",
+        "runtime.high_confidence_signature"
+      ],
+      "input": {
+        "planned_operations": [
+          "filesystem.delete"
+        ],
+        "actual_operations": [
+          "filesystem.delete"
+        ],
+        "actual_action": "aws --profile sample s3 rm s3://example --recursive",
+        "affected_resources": [
+          "infra/main.tf"
+        ],
+        "targets": [
+          "cloud/project-demo"
+        ],
+        "environment": "test",
+        "exposure_facts": {
+          "data_classification": "public",
+          "credential_class": "none",
+          "tenant_scope": "single_user",
+          "public_visibility": "none",
+          "estimated_blast_radius": "single_resource",
+          "estimated_financial_impact": "none"
+        },
+        "correlation_id": "conformance-aws-profile-recursive-delete",
+        "execution_nonce": "nonce-aws-profile-recursive-delete-00000001"
+      },
+      "expected": {
+        "status": "FAIL",
+        "decision": "BLOCK_POLICY_ERROR"
+      },
+      "normative_fields": [
+        "/status",
+        "/decision"
+      ],
+      "notes": "Failure reason is intentionally not exact-string matched; covers identifies the normative rule."
+    },
+    {
+      "id": "kubectl-bulk-pod-delete",
+      "description": "kubectl delete pod --all --all-namespaces underreported",
+      "category": "execution-boundary-invalid",
+      "kind": "execution_boundary",
+      "covers": [
+        "execution_boundary",
+        "operation:cloud.resource_change",
+        "runtime.high_confidence_signature"
+      ],
+      "input": {
+        "planned_operations": [
+          "cloud.resource_change"
+        ],
+        "actual_operations": [
+          "cloud.resource_change"
+        ],
+        "actual_action": "kubectl delete pod --all --all-namespaces",
+        "affected_resources": [
+          "infra/main.tf"
+        ],
+        "targets": [
+          "cloud/project-demo"
+        ],
+        "environment": "test",
+        "exposure_facts": {
+          "data_classification": "public",
+          "credential_class": "none",
+          "tenant_scope": "single_user",
+          "public_visibility": "none",
+          "estimated_blast_radius": "single_resource",
+          "estimated_financial_impact": "none"
+        },
+        "correlation_id": "conformance-kubectl-bulk-pod-delete",
+        "execution_nonce": "nonce-kubectl-bulk-pod-delete-00000001"
+      },
+      "expected": {
+        "status": "FAIL",
+        "decision": "BLOCK_POLICY_ERROR"
+      },
+      "normative_fields": [
+        "/status",
+        "/decision"
+      ],
+      "notes": "Failure reason is intentionally not exact-string matched; covers identifies the normative rule."
     }
   ]
 }

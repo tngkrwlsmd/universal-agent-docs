@@ -202,7 +202,15 @@ def _command_literal_is_active(target: Path, content: str, literal: str) -> tupl
     if name in {"makefile", "gnumakefile"} or name.endswith(".mk"):
         in_target = False
         continuation = False
+        define_depth = 0
         for line in lines:
+            if not line.startswith("\t") and re.match(r"^\s*(?:(?:override|export|private)\s+)*define(?:\s|$)", line):
+                define_depth += 1
+                continue
+            if define_depth:
+                if re.match(r"^\s*endef(?:\s|$)", line):
+                    define_depth -= 1
+                continue
             if continuation:
                 continuation = line.rstrip().endswith("\\")
                 continue
@@ -225,6 +233,7 @@ def _command_literal_is_active(target: Path, content: str, literal: str) -> tupl
                 if indent > run_indent:
                     candidates.append(line)
                     continue
+                candidates.append(None)  # independent shell step
                 run_indent = None
             if steps_indent is not None and indent <= steps_indent and not (
                     indent == steps_indent and line.lstrip().startswith("- ")):
@@ -242,9 +251,9 @@ def _command_literal_is_active(target: Path, content: str, literal: str) -> tupl
             if match and (in_step or indent == 0 and steps_indent is None):
                 body = match.group(1).strip()
                 if re.fullmatch(r"\|[+-]?", body):
-                    run_indent = indent
+                    run_indent = indent + (2 if line.lstrip().startswith("- ") else 0)
                 elif body and not body.startswith((">", "#")):
-                    candidates.append(body)
+                    candidates.extend((body, None))
     elif target.suffix.casefold() in {".md", ".markdown"}:
         fenced = False
         accepted = False
@@ -273,7 +282,15 @@ def _command_literal_is_active(target: Path, content: str, literal: str) -> tupl
     # Shell here-document and PowerShell here-string bodies are data, not commands.
     active = []
     heredocs = []
+    quote = None
+    continuation = False
+    block_comment = False
     for line in candidates:
+        if line is None:
+            heredocs.clear()
+            quote = None
+            continuation = block_comment = False
+            continue
         stripped = line.strip()
         if heredocs:
             delimiter, strip_tabs = heredocs[0]
@@ -283,11 +300,40 @@ def _command_literal_is_active(target: Path, content: str, literal: str) -> tupl
             continue
         if stripped.startswith("#"):
             continue
+        # Ignore multiline PowerShell comments and shell/PowerShell strings.
+        if block_comment:
+            if "#>" in line:
+                block_comment = False
+            continue
+        if "<#" in line and target.suffix.casefold() in {".ps1", ".yml", ".yaml", ".md", ".markdown"}:
+            if "#>" not in line.split("<#", 1)[1]:
+                block_comment = True
+            continue
+        was_data = quote is not None or continuation
+        escaped = False
+        for ch in line:
+            if escaped:
+                escaped = False
+            elif ch in {"\\", "`"} and quote != "'":
+                escaped = True
+            elif quote is not None:
+                if ch == quote:
+                    quote = None
+            elif ch in {"'", '"'}:
+                quote = ch
+            elif ch == "#":
+                break
+        continuation = escaped
+        if was_data:
+            continue
         active.append(line)
         for match in re.finditer(r"(?<!<)<<(-?)[ \t]*['\"]?([A-Za-z_][A-Za-z0-9_]*)['\"]?", line):
             heredocs.append((match.group(2), bool(match.group(1))))
         if re.search(r"@['\"]\s*$", line):
             heredocs.append((stripped[-1] + "@", False))
+        if heredocs:
+            quote = None
+            continuation = False
     candidates = active
     if any(matches(line) for line in candidates):
         return True, "matched exact command in supported source position"

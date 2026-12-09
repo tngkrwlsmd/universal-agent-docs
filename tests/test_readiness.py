@@ -286,6 +286,15 @@ class ReadinessTests(unittest.TestCase):
             for path in ("nonexistent.txt", "*.txt", "../outside.txt"):
                 self.assertIs(False, mod.git_reviewed_paths_unchanged(root, reviewed, [path])[0])
             self.assertIs(False, mod.git_reviewed_paths_unchanged(root, reviewed, ["unrelated.txt"])[0])
+            nested = root / "nested"
+            nested.mkdir()
+            self.assertIsNone(mod.git_reviewed_paths_unchanged(nested, reviewed, ["facts.txt"])[0])
+            for flag in ("assume-unchanged", "skip-worktree"):
+                subprocess.run(["git", "update-index", "--"+flag, "facts.txt"], cwd=root, check=True)
+                (root / "facts.txt").write_text("hidden change\n", encoding="utf-8")
+                self.assertIsNone(mod.git_reviewed_paths_unchanged(root, reviewed, ["facts.txt"])[0])
+                subprocess.run(["git", "update-index", "--no-"+flag, "facts.txt"], cwd=root, check=True)
+                (root / "facts.txt").write_text("stable\n", encoding="utf-8")
             (root / "facts.txt").write_text("changed\n", encoding="utf-8")
             self.assertIs(False, mod.git_reviewed_paths_unchanged(root, reviewed, ["facts.txt"])[0])
             subprocess.run(["git", "add", "facts.txt"], cwd=root, check=True)
@@ -334,6 +343,13 @@ class EvidenceHardeningTests(unittest.TestCase):
             ("README.md", "```text\npytest -q\n```"),
         ]
         for filename, body in fixtures:
+            self.assertFalse(active(Path(filename), body, "pytest -q")[0], filename)
+        for filename, body in [
+            ("quality.yml", "jobs:\n  test:\n    steps:\n      - run: |\n          echo hi\n        env:\n          DATA: |\n            pytest -q"),
+            ("test.ps1", "<#\npytest -q\n#>"),
+            ("test.sh", "data='\npytest -q\n'"),
+            ("Makefile", "test:\n\ttrue\ndefine DATA\n\tpytest -q\nendef"),
+        ]:
             self.assertFalse(active(Path(filename), body, "pytest -q")[0], filename)
         self.assertTrue(active(Path("quality.yml"), "jobs:\n  test:\n    steps:\n      - name: Test\n        run: pytest -q", "pytest -q")[0])
 

@@ -189,6 +189,40 @@ class BundleTests(unittest.TestCase):
                         asset_dir=asset_dir, attempts=1,
                     )
 
+    def test_release_retries_only_pending_assets(self):
+        spec = importlib.util.spec_from_file_location("release_verifier_retry", ROOT / "scripts/release/verify_release.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        with tempfile.TemporaryDirectory() as td:
+            asset_dir = Path(td)
+            for name in module.ASSET_NAMES:
+                (asset_dir / name).write_bytes(b"asset")
+            calls = []
+            def verify(command):
+                calls.append(command)
+                return not (command[2] == "verify-asset" and
+                            Path(command[4]).name == module.ASSET_NAMES[0] and
+                            sum(c == command for c in calls) == 1)
+            with patch.object(module, "_run", side_effect=verify), patch.object(module.time, "sleep"):
+                module.verify_release_attestation(repo="test/consumer", tag="v1.0.0", asset_dir=asset_dir)
+            self.assertEqual(9, len(calls))
+            self.assertEqual(1, sum(c[2] == "verify" for c in calls))
+            self.assertEqual(2, sum(c[2] == "verify-asset" and Path(c[4]).name == module.ASSET_NAMES[0] for c in calls))
+            with patch.object(module.subprocess, "run", side_effect=module.subprocess.TimeoutExpired(["gh"], 120)):
+                self.assertFalse(module._run(["gh"]))
+                with self.assertRaises(RuntimeError):
+                    module._require(["gh"])
+
+    def test_markdown_anchor_to_directory_or_binary_is_failure_not_exception(self):
+        from scripts.validation.readiness import validate_internal_links
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "AGENTS.md").write_text("[test](folder.md#policy-x)\n[test](binary.md#policy-x)", encoding="utf-8")
+            (root / "folder.md").mkdir()
+            (root / "binary.md").write_bytes(b"\xff")
+            checks = validate_internal_links(root)
+            self.assertEqual(2, sum(c.status == "FAIL" for c in checks), checks)
+
     def test_manual_release_verifier_uses_shared_release_verifier(self):
         workflow = (ROOT / ".github/workflows/verify-release.yml").read_text(encoding="utf-8")
         self.assertIn("python scripts/release/verify_release.py", workflow)

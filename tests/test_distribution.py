@@ -53,6 +53,35 @@ class DistributionTests(unittest.TestCase):
             for path in source_only
         ))
 
+    def test_wrapper_and_archive_reject_outside_entries_even_without_files(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            archive = root / "policy.zip"
+            self.write_valid_zip(archive, extras=[("outside/", b"")])
+            result = mod.validate_distribution(archive, self.contract)
+            self.assertEqual("FAIL", result["status"])
+            self.assertIn("outside", result["outside_root"])
+            wrapper = root / "wrapper"
+            bundle = wrapper / self.canonical_root
+            bundle.mkdir(parents=True)
+            for rel in self.required:
+                dest = bundle / rel
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(ROOT / rel, dest)
+            (wrapper / "outside").mkdir()
+            try:
+                (wrapper / "dangling").symlink_to(root / "missing")
+                (wrapper / "directory-link").symlink_to(bundle, target_is_directory=True)
+            except OSError:
+                pass
+            result = mod.validate_distribution(wrapper, self.contract)
+            self.assertEqual("FAIL", result["status"])
+            self.assertIn("outside", result["outside_root"])
+            if (wrapper / "dangling").is_symlink():
+                self.assertIn("dangling", result["symlinks"])
+            if (wrapper / "directory-link").is_symlink():
+                self.assertIn("directory-link", result["symlinks"])
+
     def test_partial_zip_fails_missing_manifest(self):
         with tempfile.TemporaryDirectory() as td:
             z = Path(td) / "partial.zip"

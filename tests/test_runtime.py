@@ -62,6 +62,20 @@ class ExecutionBoundaryTests(unittest.TestCase):
             self.assertEqual("FAIL", result["status"])
             self.assertIn("filesystem.delete", result["hard_action_hint_gaps"])
 
+    def test_dangerous_option_variants_are_not_underreported(self):
+        cases = [
+            ("rm --recursiv dummy", "filesystem.delete", "filesystem.generated_delete"),
+            ('terraform -chdir="dummy folder" destroy', "cloud.resource_delete", "cloud.resource_change"),
+            ("aws --profile sample s3 rm s3://example --recursive", "storage.object_delete", "filesystem.delete"),
+            ("kubectl delete pod --all --all-namespaces", "cloud.resource_delete", "cloud.resource_change"),
+        ]
+        for action, operation, lower in cases:
+            with self.subTest(action=action):
+                self.assertEqual([operation], mod.infer_hard_action_operations(action))
+                result = self.evaluate([lower], [lower], action=action, targets=["sample"])
+                self.assertEqual("FAIL", result["status"])
+                self.assertIn(operation, result["hard_action_hint_gaps"])
+
     def test_tracked_delete_requires_nonempty_string_recovery_revision(self):
         for revision in (False, 0, None, ""):
             with self.subTest(revision=revision):
