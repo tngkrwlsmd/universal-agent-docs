@@ -150,7 +150,10 @@ def _reviewed_at_timestamp(value: str) -> tuple[datetime | None, str | None]:
         return None, "reviewed_at must be a valid ISO-8601 date or timezone-aware datetime"
     if parsed.tzinfo is None:
         return None, "reviewed_at datetime must include timezone"
-    return parsed.astimezone(timezone.utc), None
+    try:
+        return parsed.astimezone(timezone.utc), None
+    except (OverflowError, ValueError):
+        return None, "reviewed_at is outside supported UTC datetime range"
 
 
 def _normalized_value(value: str) -> str:
@@ -197,10 +200,23 @@ def _command_literal_is_active(target: Path, content: str, literal: str) -> tupl
     lines = re.sub(r"<!--.*?(?:-->|$)", "", content, flags=re.DOTALL).splitlines()
     candidates: list[str] = []
     if name in {"makefile", "gnumakefile"} or name.endswith(".mk"):
-        # Tab-prefixed Make recipes; do not accept targets or variable definitions.
-        candidates = [line[1:].lstrip("@+-") for line in lines if line.startswith("\t")]
+        in_target = False
+        continuation = False
+        for line in lines:
+            if continuation:
+                continuation = line.rstrip().endswith("\\")
+                continue
+            if line.startswith("\t") and in_target:
+                candidates.append(line[1:].lstrip("@+-"))
+            elif line.strip() and not line.lstrip().startswith("#"):
+                in_target = bool(re.match(r"^[^\s#=]+(?:\s+[^\s#=]+)*\s*:(?!=)", line))
+            continuation = line.rstrip().endswith("\\")
     elif target.suffix.casefold() in {".yml", ".yaml"}:
+        # A run key must belong to a step mapping, not env/with/other nested data.
+        # Root-level run snippets are also supported as standalone documentation.
         run_indent = None
+        steps_indent = None
+        step_indent = None
         for line in lines:
             if not line.strip() or line.lstrip().startswith("#"):
                 continue
@@ -210,8 +226,20 @@ def _command_literal_is_active(target: Path, content: str, literal: str) -> tupl
                     candidates.append(line)
                     continue
                 run_indent = None
+            if steps_indent is not None and indent <= steps_indent and not (
+                    indent == steps_indent and line.lstrip().startswith("- ")):
+                steps_indent = step_indent = None
+            if re.fullmatch(r"steps:\s*", line.strip()):
+                steps_indent, step_indent = indent, None
+                continue
+            if steps_indent is not None and indent >= steps_indent and line.lstrip().startswith("- "):
+                if step_indent is None or indent == step_indent:
+                    step_indent = indent
             match = re.fullmatch(r"\s*(?:-\s+)?run:\s*(.*)", line)
-            if match:
+            in_step = step_indent is not None and (
+                (indent == step_indent and line.lstrip().startswith("- "))
+                or (indent == step_indent + 2 and not line.lstrip().startswith("- ")))
+            if match and (in_step or indent == 0 and steps_indent is None):
                 body = match.group(1).strip()
                 if re.fullmatch(r"\|[+-]?", body):
                     run_indent = indent
@@ -219,21 +247,48 @@ def _command_literal_is_active(target: Path, content: str, literal: str) -> tupl
                     candidates.append(body)
     elif target.suffix.casefold() in {".md", ".markdown"}:
         fenced = False
+        accepted = False
         fence_char = ""
+        fence_len = 0
         for line in lines:
-            marker = re.match(r"^\s{0,3}(`{3,}|~{3,})", line)
+            marker = re.match(r"^\s{0,3}(`{3,}|~{3,})(.*)$", line)
             if marker:
                 if not fenced:
-                    fenced, fence_char = True, marker.group(1)[0]
-                elif marker.group(1)[0] == fence_char:
-                    fenced = False
+                    fenced, fence_char, fence_len = True, marker.group(1)[0], len(marker.group(1))
+                    language = marker.group(2).strip().casefold().split()
+                    accepted = not language or language[0] in {"bash", "sh", "shell", "powershell", "pwsh", "cmd", "bat", "console", "zsh"}
+                elif marker.group(1)[0] == fence_char and len(marker.group(1)) >= fence_len and not marker.group(2).strip():
+                    fenced = accepted = False
                 continue
-            if fenced or line.startswith(("    ", "\t")):
+            if fenced:
+                if accepted:
+                    candidates.append(line)
+            elif line.startswith(("    ", "\t")):
                 candidates.append(line)
             elif re.fullmatch(r"`[^`]+`", line.strip()):
                 candidates.append(line.strip()[1:-1])
     elif target.suffix.casefold() in {".sh", ".ps1", ".bat", ".cmd", ".txt"}:
         candidates = lines
+
+    # Shell here-document and PowerShell here-string bodies are data, not commands.
+    active = []
+    heredocs = []
+    for line in candidates:
+        stripped = line.strip()
+        if heredocs:
+            delimiter, strip_tabs = heredocs[0]
+            candidate = line.lstrip("\t") if strip_tabs else line
+            if candidate.strip() == delimiter:
+                heredocs.pop(0)
+            continue
+        if stripped.startswith("#"):
+            continue
+        active.append(line)
+        for match in re.finditer(r"(?<!<)<<(-?)[ \t]*['\"]?([A-Za-z_][A-Za-z0-9_]*)['\"]?", line):
+            heredocs.append((match.group(2), bool(match.group(1))))
+        if re.search(r"@['\"]\s*$", line):
+            heredocs.append((stripped[-1] + "@", False))
+    candidates = active
     if any(matches(line) for line in candidates):
         return True, "matched exact command in supported source position"
     return False, "literal is absent from a supported command position; manual evidence required"

@@ -117,6 +117,13 @@ def git_reviewed_paths_unchanged(project_root: Path, reviewed_revision: str, pat
                                     capture_output=True, text=True, timeout=5, check=False)
             if exists.returncode or exists.stdout.strip() not in {"blob", "tree"}:
                 return False, "reviewed path did not exist at the reviewed revision"
+        dirty = subprocess.run([*cmd, "--literal-pathspecs", "status", "--porcelain", "-z",
+                                "--untracked-files=all", "--", *path_list],
+                               capture_output=True, timeout=10, check=False)
+        if dirty.returncode:
+            return None, "working-tree status unavailable"
+        if dirty.stdout:
+            return False, "reviewed paths have staged, unstaged or untracked changes"
         proc = subprocess.run(
             [*cmd, "--literal-pathspecs", "diff", "--quiet", revision, "HEAD", "--", *path_list],
             stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, timeout=10,
@@ -251,7 +258,7 @@ def readiness(
     if shape_errors:
         return _readiness_structure_failure(mode, shape_errors)
 
-    project_root = (project_root or project_path.parent).resolve()
+    project_root = (project_root or (project_path.parent.parent if project_path.parent.name == ".agent-policy" else project_path.parent)).resolve()
     facts = facts_doc["facts"]
     required = ["repository_root", "primary_source", "build_command", "test_command", "runtime"]
     if mode == "deployment":
@@ -327,10 +334,8 @@ def readiness(
         head = git_head(project_root)
         if head is None:
             verified.append(Check("reviewed_revision", "MANUAL", "project root is not a Git repository or Git is unavailable"))
-        elif reviewed == head and not reviewed_paths:
-            verified.append(Check("reviewed_revision", "PASS", f"documented revision equals HEAD={head}"))
-        elif reviewed_paths:
-            unchanged, detail = git_reviewed_paths_unchanged(project_root, reviewed, reviewed_paths)
+        elif reviewed_paths or reviewed == head:
+            unchanged, detail = git_reviewed_paths_unchanged(project_root, reviewed, reviewed_paths or ["."])
             if unchanged is True:
                 verified.append(Check("reviewed_revision", "PASS", f"documented={reviewed}, HEAD={head}; {detail}"))
             elif unchanged is False:
@@ -352,7 +357,7 @@ def readiness(
         assert reviewed_at is not None
         documented.append(Check("reviewed_at", "PASS", reviewed_at_raw))
         today = (reference_time or datetime.now(timezone.utc)).date()
-        if reviewed_at.date() > today:
+        if reviewed_at > datetime.now(timezone.utc):
             verified.append(Check("reviewed_at", "FAIL", f"reviewed_at is in the future: {reviewed_at_raw}"))
         else:
             age_days = (today - reviewed_at.date()).days
@@ -401,7 +406,19 @@ def validate_internal_links(root: Path) -> list[Check]:
         text = md.read_text(encoding="utf-8")
         for target in extract_internal_links(text):
             path_part, _, anchor = target.partition("#")
-            dest = (md.parent / path_part).resolve() if path_part else md.resolve()
+            raw = md.parent / path_part if path_part else md
+            try:
+                dest = raw.resolve()
+                dest.relative_to(root.resolve())
+                # Walk lexical components as well: a link that points back inside is still a symlink.
+                import os
+                lexical = Path(os.path.abspath(raw))
+                parts = lexical.relative_to(root.resolve()).parts
+                if any(root.resolve().joinpath(*parts[:i]).is_symlink() for i in range(1, len(parts) + 1)):
+                    raise ValueError("symbolic link")
+            except (ValueError, OSError, RuntimeError):
+                checks.append(Check(f"link:{md.relative_to(root)}", "FAIL", f"unsafe relative link: {target}"))
+                continue
             if not dest.exists():
                 checks.append(Check(f"link:{md.relative_to(root)}", "FAIL", f"missing {target}"))
                 continue

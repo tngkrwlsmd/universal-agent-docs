@@ -2576,6 +2576,236 @@
         "/decision"
       ],
       "notes": "Failure reason is intentionally not exact-string matched; covers identifies the normative rule."
+    },
+    {
+      "id": "rm-option-after-target",
+      "description": "rm-option-after-target",
+      "category": "execution-boundary-invalid",
+      "kind": "execution_boundary",
+      "covers": [
+        "execution_boundary",
+        "runtime.high_confidence_signature"
+      ],
+      "input": {
+        "planned_operations": [
+          "filesystem.generated_delete"
+        ],
+        "actual_operations": [
+          "filesystem.generated_delete"
+        ],
+        "actual_action": "rm example -r",
+        "affected_resources": [
+          "src/obsolete.py"
+        ],
+        "targets": [
+          "test-target"
+        ],
+        "environment": "local",
+        "exposure_facts": {
+          "data_classification": "public",
+          "credential_class": "none",
+          "tenant_scope": "single_user",
+          "public_visibility": "none",
+          "estimated_blast_radius": "single_resource",
+          "estimated_financial_impact": "none"
+        },
+        "semantic_details": {},
+        "correlation_id": "rm-option-after-target",
+        "execution_nonce": "nonce-rm-option-after-target"
+      },
+      "expected": {
+        "status": "FAIL",
+        "decision": "BLOCK_POLICY_ERROR"
+      },
+      "normative_fields": [
+        "/status",
+        "/decision"
+      ],
+      "notes": "Failure reason is intentionally not exact-string matched; covers identifies the normative rule."
+    },
+    {
+      "id": "rm-verbose-before-recursive",
+      "description": "rm-verbose-before-recursive",
+      "category": "execution-boundary-invalid",
+      "kind": "execution_boundary",
+      "covers": [
+        "execution_boundary",
+        "runtime.high_confidence_signature"
+      ],
+      "input": {
+        "planned_operations": [
+          "filesystem.generated_delete"
+        ],
+        "actual_operations": [
+          "filesystem.generated_delete"
+        ],
+        "actual_action": "rm --verbose -r example",
+        "affected_resources": [
+          "src/obsolete.py"
+        ],
+        "targets": [
+          "test-target"
+        ],
+        "environment": "local",
+        "exposure_facts": {
+          "data_classification": "public",
+          "credential_class": "none",
+          "tenant_scope": "single_user",
+          "public_visibility": "none",
+          "estimated_blast_radius": "single_resource",
+          "estimated_financial_impact": "none"
+        },
+        "semantic_details": {},
+        "correlation_id": "rm-verbose-before-recursive",
+        "execution_nonce": "nonce-rm-verbose-before-recursive"
+      },
+      "expected": {
+        "status": "FAIL",
+        "decision": "BLOCK_POLICY_ERROR"
+      },
+      "normative_fields": [
+        "/status",
+        "/decision"
+      ],
+      "notes": "Failure reason is intentionally not exact-string matched; covers identifies the normative rule."
+    },
+    {
+      "id": "rm-uppercase-generated-target",
+      "description": "rm-uppercase-generated-target",
+      "category": "execution-boundary-invalid",
+      "kind": "execution_boundary",
+      "covers": [
+        "execution_boundary",
+        "runtime.high_confidence_signature"
+      ],
+      "input": {
+        "planned_operations": [
+          "filesystem.generated_delete"
+        ],
+        "actual_operations": [
+          "filesystem.generated_delete"
+        ],
+        "actual_action": "rm -r BUILD",
+        "affected_resources": [
+          "src/obsolete.py"
+        ],
+        "targets": [
+          "test-target"
+        ],
+        "environment": "local",
+        "exposure_facts": {
+          "data_classification": "public",
+          "credential_class": "none",
+          "tenant_scope": "single_user",
+          "public_visibility": "none",
+          "estimated_blast_radius": "single_resource",
+          "estimated_financial_impact": "none"
+        },
+        "semantic_details": {},
+        "correlation_id": "rm-uppercase-generated-target",
+        "execution_nonce": "nonce-rm-uppercase-generated-target"
+      },
+      "expected": {
+        "status": "FAIL",
+        "decision": "BLOCK_POLICY_ERROR"
+      },
+      "normative_fields": [
+        "/status",
+        "/decision"
+      ],
+      "notes": "Failure reason is intentionally not exact-string matched; covers identifies the normative rule."
+    },
+    {
+      "id": "terraform-chdir-destroy",
+      "description": "terraform-chdir-destroy",
+      "category": "execution-boundary-invalid",
+      "kind": "execution_boundary",
+      "covers": [
+        "execution_boundary",
+        "runtime.high_confidence_signature"
+      ],
+      "input": {
+        "planned_operations": [
+          "filesystem.generated_delete"
+        ],
+        "actual_operations": [
+          "filesystem.generated_delete"
+        ],
+        "actual_action": "terraform -chdir=fixture destroy",
+        "affected_resources": [
+          "src/obsolete.py"
+        ],
+        "targets": [
+          "test-target"
+        ],
+        "environment": "local",
+        "exposure_facts": {
+          "data_classification": "public",
+          "credential_class": "none",
+          "tenant_scope": "single_user",
+          "public_visibility": "none",
+          "estimated_blast_radius": "single_resource",
+          "estimated_financial_impact": "none"
+        },
+        "semantic_details": {},
+        "correlation_id": "terraform-chdir-destroy",
+        "execution_nonce": "nonce-terraform-chdir-destroy"
+      },
+      "expected": {
+        "status": "FAIL",
+        "decision": "BLOCK_POLICY_ERROR"
+      },
+      "normative_fields": [
+        "/status",
+        "/decision"
+      ],
+      "notes": "Failure reason is intentionally not exact-string matched; covers identifies the normative rule."
+    },
+    {
+      "id": "kubectl-global-request-timeout-delete",
+      "description": "kubectl-global-request-timeout-delete",
+      "category": "execution-boundary-invalid",
+      "kind": "execution_boundary",
+      "covers": [
+        "execution_boundary",
+        "runtime.high_confidence_signature"
+      ],
+      "input": {
+        "planned_operations": [
+          "filesystem.generated_delete"
+        ],
+        "actual_operations": [
+          "filesystem.generated_delete"
+        ],
+        "actual_action": "kubectl --request-timeout=10s delete namespace demo",
+        "affected_resources": [
+          "src/obsolete.py"
+        ],
+        "targets": [
+          "test-target"
+        ],
+        "environment": "local",
+        "exposure_facts": {
+          "data_classification": "public",
+          "credential_class": "none",
+          "tenant_scope": "single_user",
+          "public_visibility": "none",
+          "estimated_blast_radius": "single_resource",
+          "estimated_financial_impact": "none"
+        },
+        "semantic_details": {},
+        "correlation_id": "kubectl-global-request-timeout-delete",
+        "execution_nonce": "nonce-kubectl-global-request-timeout-delete"
+      },
+      "expected": {
+        "status": "FAIL",
+        "decision": "BLOCK_POLICY_ERROR"
+      },
+      "normative_fields": [
+        "/status",
+        "/decision"
+      ],
+      "notes": "Failure reason is intentionally not exact-string matched; covers identifies the normative rule."
     }
   ]
 }

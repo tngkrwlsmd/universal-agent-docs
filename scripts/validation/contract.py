@@ -310,10 +310,22 @@ CANONICAL_SOURCE_ONLY_FILES = [
 CANONICAL_ALLOWED_FILES = CANONICAL_REQUIRED_FILES + CANONICAL_SOURCE_ONLY_FILES
 
 
+def contained_regular_file(root: Path, path: Path) -> bool:
+    """Reject symlinks in every component before reading a managed file."""
+    try:
+        relative = path.relative_to(root)
+        if root.is_symlink() or any((root.joinpath(*relative.parts[:i])).is_symlink()
+                                    for i in range(1, len(relative.parts) + 1)):
+            return False
+        return path.resolve().is_relative_to(root.resolve()) and path.is_file()
+    except (OSError, ValueError, RuntimeError):
+        return False
+
+
 def managed_bundle_paths(root: Path, suffixes: set[str]) -> list[Path]:
     """Scan only declared, present policy files (source-only files are optional in consumers)."""
     return sorted(root / rel for rel in CANONICAL_ALLOWED_FILES
-                  if Path(rel).suffix.lower() in suffixes and (root / rel).is_file())
+                  if Path(rel).suffix.lower() in suffixes and contained_regular_file(root, root / rel))
 
 
 @dataclass

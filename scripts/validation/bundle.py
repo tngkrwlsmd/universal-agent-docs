@@ -190,10 +190,18 @@ def bundle_checks(root: Path = ROOT) -> list[Check]:
     checks: list[Check] = []
     missing = []
     for rel in CANONICAL_REQUIRED_FILES:
-        ok = (root / rel).is_file()
+        ok = contained_regular_file(root, root / rel)
         checks.append(Check(f"file:{rel}", "PASS" if ok else "FAIL", ""))
         if not ok:
             missing.append(rel)
+
+    for rel in CANONICAL_SOURCE_ONLY_FILES:
+        candidate = root / rel
+        if (candidate.exists() or candidate.is_symlink()) and not contained_regular_file(root, candidate):
+            checks.append(Check(f"file:{rel}", "FAIL", "unsafe managed file"))
+            missing.append(rel)
+    if missing:
+        return checks
 
     template_project = root / "templates" / "PROJECT.md"
     compatibility_project = root / "PROJECT.md"

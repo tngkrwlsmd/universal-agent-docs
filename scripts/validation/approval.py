@@ -26,7 +26,11 @@ def _parse_timestamp(value, field: str, errors: list[str]) -> datetime | None:
     if parsed.tzinfo is None:
         errors.append(f"{field} must include timezone")
         return None
-    return parsed.astimezone(timezone.utc)
+    try:
+        return parsed.astimezone(timezone.utc)
+    except (OverflowError, ValueError):
+        errors.append(f"{field} is outside supported UTC datetime range")
+        return None
 def _single_use_replay_state(registry: Path, identity: str, execution_nonce: str, action_digest: str, *, consume: bool, kind: str) -> tuple[str, str | None]:
     """Check/atomically consume a single-use approval in a local SQLite registry.
 

@@ -287,6 +287,7 @@ class ReadinessTests(unittest.TestCase):
                 self.assertIs(False, mod.git_reviewed_paths_unchanged(root, reviewed, [path])[0])
             self.assertIs(False, mod.git_reviewed_paths_unchanged(root, reviewed, ["unrelated.txt"])[0])
             (root / "facts.txt").write_text("changed\n", encoding="utf-8")
+            self.assertIs(False, mod.git_reviewed_paths_unchanged(root, reviewed, ["facts.txt"])[0])
             subprocess.run(["git", "add", "facts.txt"], cwd=root, check=True)
             subprocess.run(["git", "commit", "-m", "facts changed"], cwd=root, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             unchanged, detail = mod.git_reviewed_paths_unchanged(root, reviewed, ["facts.txt"])
@@ -319,3 +320,28 @@ class BootstrapTests(unittest.TestCase):
             with self.assertRaises(FileExistsError):
                 mod.bootstrap_project(root, output)
             self.assertEqual("do not overwrite", output.read_text(encoding="utf-8"))
+
+
+class EvidenceHardeningTests(unittest.TestCase):
+    def test_data_positions_are_not_commands(self):
+        from scripts.validation.project_facts import _command_literal_is_active as active
+        fixtures = [
+            ("quality.yml", "env:\n  run: pytest -q"),
+            ("quality.yml", "jobs:\n  test:\n    steps:\n      - run: |\n          cat <<EOF\n          pytest -q\n          EOF"),
+            ("test.sh", "cat <<'EOF'\npytest -q\nEOF"),
+            ("test.ps1", "$data = @'\npytest -q\n'@"),
+            ("Makefile", "TEST = \\\n\tpytest -q"),
+            ("README.md", "```text\npytest -q\n```"),
+        ]
+        for filename, body in fixtures:
+            self.assertFalse(active(Path(filename), body, "pytest -q")[0], filename)
+        self.assertTrue(active(Path("quality.yml"), "jobs:\n  test:\n    steps:\n      - name: Test\n        run: pytest -q", "pytest -q")[0])
+
+    def test_extreme_utc_timestamp_is_rejected(self):
+        from scripts.validation.project_facts import _reviewed_at_timestamp
+        from scripts.validation.approval import _parse_timestamp
+        for stamp in ("0001-01-01T00:00:00+23:00", "9999-12-31T23:59:59-23:00"):
+            self.assertIsNotNone(_reviewed_at_timestamp(stamp)[1])
+            errors = []
+            self.assertIsNone(_parse_timestamp(stamp, "issued_at", errors))
+            self.assertTrue(errors)

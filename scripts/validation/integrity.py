@@ -14,6 +14,7 @@ from .contract import (
     TRUSTED_CORE_FILES,
     TRUST_MANIFEST_FORMAT,
     load_json,
+    contained_regular_file,
 )
 
 def sha256_file(path: Path) -> str:
@@ -25,10 +26,12 @@ def sha256_file(path: Path) -> str:
 
 
 def build_trust_manifest(root: Path = ROOT) -> dict:
+    if not contained_regular_file(root, root / "POLICY_CONTRACT.json"):
+        raise ValueError("unsafe or missing bundle contract")
     contract = load_json(root / "POLICY_CONTRACT.json")
     cfg = contract.get("integrity", {})
     files = cfg.get("trusted_core_files", TRUSTED_CORE_FILES)
-    missing = [rel for rel in files if not (root / rel).is_file()]
+    missing = [rel for rel in files if not contained_regular_file(root, root / rel)]
     if missing:
         raise ValueError("cannot build trust manifest; missing core file(s): " + ", ".join(missing))
     return {
@@ -65,11 +68,13 @@ def verify_trust_manifest(path: Path, root: Path = ROOT) -> dict:
         errors.append(f"unsupported trust manifest algorithm: {manifest.get('algorithm')!r}")
 
     try:
+        if not contained_regular_file(root, root / "POLICY_CONTRACT.json"):
+            raise ValueError("unsafe or missing bundle contract")
         contract = load_json(root / "POLICY_CONTRACT.json")
     except Exception as exc:
         errors.append(f"cannot read bundle contract: {exc}")
         contract = {}
-    expected_contract_hash = sha256_file(root / "POLICY_CONTRACT.json") if (root / "POLICY_CONTRACT.json").is_file() else None
+    expected_contract_hash = sha256_file(root / "POLICY_CONTRACT.json") if contained_regular_file(root, root / "POLICY_CONTRACT.json") else None
     if manifest.get("policy_contract_sha256") != expected_contract_hash:
         errors.append("trust manifest policy_contract_sha256 does not match POLICY_CONTRACT.json")
     if manifest.get("schema_version") != contract.get("schema_version"):
@@ -95,7 +100,7 @@ def verify_trust_manifest(path: Path, root: Path = ROOT) -> dict:
         if not isinstance(expected, str) or not re.fullmatch(r"[0-9a-f]{64}", expected):
             errors.append(f"invalid sha256 for {rel}")
             continue
-        if not target.is_file():
+        if not contained_regular_file(root, target):
             errors.append(f"missing trusted core file: {rel}")
             continue
         actual = sha256_file(target)
@@ -115,7 +120,7 @@ def build_release_manifest(artifact_path: Path, root: Path = ROOT) -> dict:
     """
     contract = load_json(root / "POLICY_CONTRACT.json")
     files = list(contract.get("distribution", {}).get("allowed_files", []))
-    missing = [rel for rel in files if not (root / rel).is_file()]
+    missing = [rel for rel in files if not contained_regular_file(root, root / rel)]
     if missing:
         raise ValueError("cannot build release manifest; missing distribution file(s): " + ", ".join(missing))
     if not (artifact_path.is_file() and zipfile.is_zipfile(artifact_path)):

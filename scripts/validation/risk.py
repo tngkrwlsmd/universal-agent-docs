@@ -33,14 +33,14 @@ _GIT_PREFIX = r"""\bgit(?:\s+(?:-C|--git-dir|--work-tree)\s+(?:"[^"]*"|'[^']*'|[
 HARD_ACTION_SIGNATURES = (
     (re.compile(_GIT_PREFIX + r"reset\b[^\n;&|]*\s--hard\b", re.I), "git.destructive_change"),
     (re.compile(_GIT_PREFIX + r"push\b[^\n;&|]*?(?:\s(?:--force(?:-with-lease(?:=[^\s;&|]+)?)?|-f)(?=[\s;&|]|$)|\s\+[^\s;&|]+)", re.I), "git.destructive_change"),
-    (re.compile(r"\bterraform\s+destroy\b", re.I), "cloud.resource_delete"),
+    (re.compile(r"\bterraform\s+(?:-chdir(?:=|\s+)[^\s;&|]+\s+)?destroy\b", re.I), "cloud.resource_delete"),
     (re.compile(r"\baws\s+s3\s+rm\b[^\n;&|]*\s--recursive\b", re.I), "storage.object_delete"),
     (re.compile(r"\b(?:drop\s+(?:table|database)|truncate\s+table)\b", re.I), "database.destructive_change"),
 )
 _RM_SIGNATURE = re.compile(r"(?<!\w)rm\s+([^;&|\n]+)", re.I)
-_RM_OPTION = re.compile(r"^(?:--recursive|--force|-[a-zA-Z]+)$")
-_GENERATED_DELETE_TARGET = re.compile(r"^(?:\./)?(?:build|dist|coverage|out|target|\.cache)(?:/)?$", re.I)
-_KUBECTL_OPTIONS = r"""(?:(?:-n|--namespace|--context|--kubeconfig|--cluster|--user|--server)(?:=|\s+)(?:"[^"]*"|'[^']*'|[^\s;&|]+)\s+|--all-namespaces\s+)*"""
+_RM_OPTION = re.compile(r"^(?:--[a-zA-Z][\w-]*(?:=[^\s]+)?|-[a-zA-Z]+)$")
+_GENERATED_DELETE_TARGET = re.compile(r"^(?:\./)?(?:build|dist|coverage|out|target|\.cache)(?:/)?$")
+_KUBECTL_OPTIONS = r"""(?:(?:-n|--namespace|--context|--kubeconfig|--cluster|--user|--server|--request-timeout|--as|--as-group|--token|--certificate-authority|--client-certificate|--client-key)(?:=|\s+)(?:"[^"]*"|'[^']*'|[^\s;&|]+)\s+|--(?:all-namespaces|insecure-skip-tls-verify|warnings-as-errors)(?:=(?:true|false))?\s+)*"""
 _KUBECTL_DELETE_SIGNATURE = re.compile(
     r"\bkubectl\s+" + _KUBECTL_OPTIONS + r"delete\s+" + _KUBECTL_OPTIONS
     + r"([a-z0-9.-]+(?:,[a-z0-9.-]+)*)\b", re.I)
@@ -66,19 +66,19 @@ def infer_hard_action_operations(text: str) -> list[str]:
     for rm_match in _RM_SIGNATURE.finditer(text):
         tokens = rm_match.group(1).strip().split()
         options, targets = [], []
-        for i, token in enumerate(tokens):
-            if token == "--":
-                targets = tokens[i + 1:]
-                break
-            if not _RM_OPTION.fullmatch(token):
-                targets = tokens[i:]
-                break
-            options.append(token)
+        parsing_options = True
+        for token in tokens:
+            if parsing_options and token == "--":
+                parsing_options = False
+            elif parsing_options and _RM_OPTION.fullmatch(token):
+                options.append(token)
+            else:
+                targets.append(token)
         recursive = any(o == "--recursive" or (not o.startswith("--") and "r" in o.casefold()) for o in options)
         if not recursive:
             continue
         raw_target = " ".join(targets).strip().strip("'\"")
-        operation = "filesystem.generated_delete" if _GENERATED_DELETE_TARGET.fullmatch(raw_target) else "filesystem.delete"
+        operation = "filesystem.generated_delete" if len(targets) == 1 and _GENERATED_DELETE_TARGET.fullmatch(raw_target) and all(o in {"--recursive", "--force", "--verbose", "--interactive", "--one-file-system", "--preserve-root", "--no-preserve-root"} or re.fullmatch(r"-[rRfivI]+", o) for o in options) else "filesystem.delete"
         operations.append(operation)
 
     for kubectl_match in _KUBECTL_DELETE_SIGNATURE.finditer(text):

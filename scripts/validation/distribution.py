@@ -141,6 +141,12 @@ def validate_distribution(path: Path, contract: dict, trusted_manifest: Path | N
         result["detail"] = f"checked {len(unique_names)} files against canonical manifest"
         return _distribution_result(**result)
 
+    if path.is_symlink() or (path.is_dir() and (path / canonical_root).is_symlink()):
+        result = dict(base)
+        result["detail"] = "symbolic bundle root is unsafe"
+        result["symlinks"] = [str(path.name)]
+        return _distribution_result(**result)
+
     if path.is_dir():
         if (path / "AGENTS.md").is_file():
             bundle_root = path
@@ -168,6 +174,12 @@ def validate_distribution(path: Path, contract: dict, trusted_manifest: Path | N
                 except OSError:
                     size = cfg["max_file_uncompressed_bytes"] + 1
                 entries.append((rel, size, -1))
+        if outside or symlinks:
+            result = dict(base)
+            result["detail"] = "unsafe directory entries rejected before content validation"
+            result["outside_root"] = sorted(outside)
+            result["symlinks"] = sorted(symlinks)
+            return _distribution_result(**result)
         result = evaluate_bundle(bundle_root, names, entries)
         if release_manifest is not None:
             result["release_integrity_failures"] = ["full release manifest binds the canonical ZIP artifact; verify it against the ZIP rather than an extracted directory"]

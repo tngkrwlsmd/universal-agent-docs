@@ -75,7 +75,7 @@ def main() -> int:
     parser.add_argument("--adapter-capabilities", action="append", type=Path, default=[], metavar="JSON", help="adapter capability declaration; repeatable")
     parser.add_argument("--trusted-capability-digest", action="append", default=[], metavar="SHA256", help="out-of-band expected combined adapter capability digest; repeatable")
     parser.add_argument("--readiness", choices=["development", "deployment"])
-    parser.add_argument("--project-root", type=Path, help="project repository root for readiness evidence/Git checks; defaults to the selected PROJECT.md parent")
+    parser.add_argument("--project-root", type=Path, help="project repository root for readiness evidence/Git checks; defaults to the project containing .agent-policy/PROJECT.md or the selected PROJECT.md parent")
     parser.add_argument("--project-file", type=Path, help="project facts Markdown for --readiness; defaults to the policy bundle PROJECT.md")
     parser.add_argument("--distribution", type=Path, help="validate a complete explicit distribution directory or ZIP")
     parser.add_argument("--trusted-manifest", type=Path, help="verify core policy hashes against an out-of-band trusted manifest; with --distribution, verifies the artifact")
@@ -224,7 +224,7 @@ def main() -> int:
 
     if args.readiness:
         project_path = args.project_file.resolve() if args.project_file else PROJECT_PATH
-        project_root = args.project_root.resolve() if args.project_root else project_path.parent
+        project_root = args.project_root.resolve() if args.project_root else None
         r = readiness(project_path, args.readiness, project_root=project_root)
         result["readiness"] = r
         if r["documented"] != "PASS" or r["verified"] == "FAIL":
