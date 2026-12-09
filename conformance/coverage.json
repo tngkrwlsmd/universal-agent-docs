@@ -1,7 +1,7 @@
 {
   "format": "universal-agent-docs-conformance-coverage-v1",
   "suite_schema_version": 2,
-  "policy_schema_version": 16,
+  "policy_schema_version": 17,
   "required_semantics": [
     "routing.canonical_resolution",
     "routing.unknown_operation_rejection",

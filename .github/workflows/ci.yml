@@ -69,7 +69,6 @@ jobs:
       - name: Check generated reference, canonical contract and Python regression
         run: |
           python scripts/generate_policy_reference.py --check
-          python scripts/validate.py
           python -m unittest discover -s tests -v
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         if: ${{ needs.classify.outputs.level != 'docs' }}
@@ -78,14 +77,10 @@ jobs:
       - name: Check cross-language contracts, evaluation and distributions for code changes
         if: ${{ needs.classify.outputs.level != 'docs' }}
         run: |
-          python scripts/conformance.py
           python scripts/conformance.py --coverage
           node conformance/reference-javascript/runner.mjs
-          python scripts/evaluate.py --fail-on-mismatch
           python scripts/package.py --output-dir dist
-          python scripts/validate.py --distribution dist/universal-agent-docs.zip --trusted-manifest dist/universal-agent-docs.trust.json --release-manifest dist/universal-agent-docs.release.json
           python scripts/package_consumer.py --output-dir dist
-          python scripts/package_consumer.py --verify dist/universal-agent-docs-consumer.zip --release-manifest dist/universal-agent-docs-consumer.release.json
 
   validate:
     name: ${{ matrix.os }} / Python 3.15
@@ -108,37 +103,38 @@ jobs:
         run: python -m pip install --require-hashes --requirement requirements.lock
       - name: Check generated policy reference
         run: python scripts/generate_policy_reference.py --check
-      - name: Validate policy bundle
-        run: python scripts/validate.py
+      # The regression suite includes bundle, Python conformance and practical evaluation.
       - name: Run tests
         run: python -m unittest discover -s tests -v
-      - name: Run language-neutral conformance suite
-        run: python scripts/conformance.py
       - name: Report conformance coverage
         run: python scripts/conformance.py --coverage
       - name: Run independent JavaScript core conformance
         run: node conformance/reference-javascript/runner.mjs
-      - name: Run practical evaluation corpus
-        run: python scripts/evaluate.py --fail-on-mismatch
+      # Both packaging entrypoints validate source and their generated artifact/manifest.
       - name: Build canonical distribution
         run: python scripts/package.py --output-dir dist
-      - name: Verify canonical distribution
-        run: >-
-          python scripts/validate.py
-          --distribution dist/universal-agent-docs.zip
-          --trusted-manifest dist/universal-agent-docs.trust.json
-          --release-manifest dist/universal-agent-docs.release.json
       - name: Build consumer distribution
         run: python scripts/package_consumer.py --output-dir dist
-      - name: Verify consumer distribution
-        run: >-
-          python scripts/package_consumer.py
-          --verify dist/universal-agent-docs-consumer.zip
-          --release-manifest dist/universal-agent-docs-consumer.release.json
+
+  compatibility:
+    name: Minimum Python 3.10 compatibility
+    needs: classify
+    if: ${{ always() && (github.ref == 'refs/heads/main' || (startsWith(github.ref, 'refs/heads/policy/') && needs.classify.result == 'success' && needs.classify.outputs.level != 'docs')) }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7
+        with:
+          python-version: "3.10"
+          cache: pip
+      - name: Install hash-locked validation dependencies
+        run: python -m pip install --require-hashes --requirement requirements.lock
+      - name: Validate minimum supported Python
+        run: python -m unittest discover -s tests -v
 
   required:
     name: required-ci
-    needs: [classify, quick, validate]
+    needs: [classify, quick, validate, compatibility]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     steps:
@@ -148,16 +144,24 @@ jobs:
           CLASSIFY_RESULT: ${{ needs.classify.result }}
           QUICK_RESULT: ${{ needs.quick.result }}
           VALIDATE_RESULT: ${{ needs.validate.result }}
+          COMPATIBILITY_RESULT: ${{ needs.compatibility.result }}
+          CHANGE_LEVEL: ${{ needs.classify.outputs.level }}
         run: |
           set -euo pipefail
           if [[ "$GITHUB_REF" == refs/heads/main ]]; then
             test "$CLASSIFY_RESULT" = "skipped"
             test "$QUICK_RESULT" = "skipped"
             test "$VALIDATE_RESULT" = "success"
+            test "$COMPATIBILITY_RESULT" = "success"
           elif [[ "$GITHUB_REF" == refs/heads/policy/* ]]; then
             test "$CLASSIFY_RESULT" = "success"
             test "$QUICK_RESULT" = "success"
             test "$VALIDATE_RESULT" = "skipped"
+            if [[ "$CHANGE_LEVEL" == docs ]]; then
+              test "$COMPATIBILITY_RESULT" = "skipped"
+            else
+              test "$COMPATIBILITY_RESULT" = "success"
+            fi
           else
             echo "Unsupported CI ref: $GITHUB_REF" >&2
             exit 1

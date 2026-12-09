@@ -19,6 +19,7 @@ from .contract import (
     POLICIES_PATH,
     REVIEW_FRESHNESS_DAYS,
     load_json,
+    managed_bundle_paths,
 )
 
 def extract_policy_sections(
@@ -507,7 +508,7 @@ def extract_internal_links(markdown: str) -> list[str]:
 
 def validate_internal_links(root: Path) -> list[Check]:
     checks: list[Check] = []
-    for md in sorted(root.rglob("*.md")):
+    for md in managed_bundle_paths(root, {".md"}):
         text = md.read_text(encoding="utf-8")
         for target in extract_internal_links(text):
             path_part, _, anchor = target.partition("#")

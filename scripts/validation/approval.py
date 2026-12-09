@@ -27,31 +27,34 @@ def _parse_timestamp(value, field: str, errors: list[str]) -> datetime | None:
         errors.append(f"{field} must include timezone")
         return None
     return parsed.astimezone(timezone.utc)
-def _approval_replay_state(registry: Path, approval_id: str, execution_nonce: str, action_digest: str, *, consume: bool) -> tuple[str, str | None]:
+def _single_use_replay_state(registry: Path, identity: str, execution_nonce: str, action_digest: str, *, consume: bool, kind: str) -> tuple[str, str | None]:
     """Check/atomically consume a single-use approval in a local SQLite registry.
 
     A production runtime may use another atomic store; this local implementation exists
     so the reference validator can prove first-use/second-use behavior.
     """
+    if kind not in {"approval", "override"}:
+        raise ValueError("unsupported replay ledger kind")
+    table, id_column = f"{kind}_consumption", f"{kind}_id"
     registry.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(str(registry), timeout=10, isolation_level=None)
     try:
         conn.execute("PRAGMA journal_mode=WAL")
-        conn.execute("CREATE TABLE IF NOT EXISTS approval_consumption (approval_id TEXT PRIMARY KEY, execution_nonce TEXT UNIQUE NOT NULL, action_digest TEXT NOT NULL, consumed_at TEXT NOT NULL)")
-        row = conn.execute("SELECT execution_nonce, action_digest FROM approval_consumption WHERE approval_id=? OR execution_nonce=?", (approval_id, execution_nonce)).fetchone()
+        conn.execute(f"CREATE TABLE IF NOT EXISTS {table} ({id_column} TEXT PRIMARY KEY, execution_nonce TEXT UNIQUE NOT NULL, action_digest TEXT NOT NULL, consumed_at TEXT NOT NULL)")
+        row = conn.execute(f"SELECT execution_nonce, action_digest FROM {table} WHERE {id_column}=? OR execution_nonce=?", (identity, execution_nonce)).fetchone()
         if row is not None:
-            return "REPLAY_DETECTED", "approval_id or execution_nonce has already been consumed"
+            return "REPLAY_DETECTED", f"{id_column} or execution_nonce has already been consumed"
         if not consume:
             return "UNUSED", None
         try:
             conn.execute("BEGIN IMMEDIATE")
-            row = conn.execute("SELECT 1 FROM approval_consumption WHERE approval_id=? OR execution_nonce=?", (approval_id, execution_nonce)).fetchone()
+            row = conn.execute(f"SELECT 1 FROM {table} WHERE {id_column}=? OR execution_nonce=?", (identity, execution_nonce)).fetchone()
             if row is not None:
                 conn.execute("ROLLBACK")
-                return "REPLAY_DETECTED", "approval_id or execution_nonce has already been consumed"
+                return "REPLAY_DETECTED", f"{id_column} or execution_nonce has already been consumed"
             conn.execute(
-                "INSERT INTO approval_consumption(approval_id, execution_nonce, action_digest, consumed_at) VALUES (?,?,?,?)",
-                (approval_id, execution_nonce, action_digest, datetime.now(timezone.utc).isoformat()),
+                f"INSERT INTO {table}({id_column}, execution_nonce, action_digest, consumed_at) VALUES (?,?,?,?)",
+                (identity, execution_nonce, action_digest, datetime.now(timezone.utc).isoformat()),
             )
             conn.execute("COMMIT")
             return "CONSUMED", None
@@ -60,9 +63,36 @@ def _approval_replay_state(registry: Path, approval_id: str, execution_nonce: st
                 conn.execute("ROLLBACK")
             except sqlite3.OperationalError:
                 pass
-            return "REPLAY_DETECTED", "approval_id or execution_nonce has already been consumed"
+            return "REPLAY_DETECTED", f"{id_column} or execution_nonce has already been consumed"
     finally:
         conn.close()
+
+
+def _approval_replay_state(registry: Path, approval_id: str, execution_nonce: str, action_digest: str, *, consume: bool) -> tuple[str, str | None]:
+    return _single_use_replay_state(registry, approval_id, execution_nonce, action_digest, consume=consume, kind="approval")
+
+
+def _validate_action_binding(data: dict, boundary: dict | None, *, kind: str, required_gate: str, consume: bool) -> tuple[str, list[str], list[str]]:
+    """Common exact binding; inspection is allowed without a boundary, consumption is not."""
+    errors, warnings = [], []
+    if boundary is None:
+        if consume:
+            errors.append(f"cannot consume {kind} without a valid execution boundary")
+        return "NOT_CHECKED", errors, warnings
+    if boundary.get("status") != "PASS":
+        errors.append(f"cannot bind {kind} to an invalid execution boundary")
+    for field in ("action_digest", "correlation_id", "execution_nonce", "environment"):
+        if data[field] != boundary.get(field):
+            errors.append(f"{kind} {field} does not match the imminent action")
+    for field, actual_field in (("operations", "actual_operations"), ("targets", "targets")):
+        if set(data[field]) != set(boundary.get(actual_field, [])):
+            errors.append(f"{kind} {field} does not exactly match runtime {actual_field}")
+    if boundary.get("action_gate") != required_gate:
+        message = f"{kind} object was supplied for action_gate={boundary.get('action_gate')!r}"
+        (errors if consume else warnings).append(message)
+    return ("INVALID" if errors else "VALID"), errors, warnings
+
+
 def validate_approval_assertion(
     path: Path,
     contract: dict,
@@ -145,32 +175,11 @@ def validate_approval_assertion(
     errors.extend(issued_errors)
     temporal = "VALID" if issued is not None and expires is not None and not issued_errors else "INVALID"
 
-    binding = "NOT_CHECKED"
-    binding_errors: list[str] = []
-    if boundary is not None:
-        binding = "VALID"
-        if boundary.get("status") != "PASS":
-            binding_errors.append("cannot bind approval to an invalid execution boundary")
-        expected_digest = boundary.get("action_digest")
-        if not expected_digest:
-            binding_errors.append("execution boundary did not produce an action_digest")
-        elif approval["action_digest"] != expected_digest:
-            binding_errors.append("approval action_digest does not match the imminent action")
-        if approval["correlation_id"] != boundary.get("correlation_id"):
-            binding_errors.append("approval correlation_id does not match the imminent action")
-        if approval["execution_nonce"] != boundary.get("execution_nonce"):
-            binding_errors.append("approval execution_nonce does not match the imminent action")
-        if set(approval["operations"]) != set(boundary.get("actual_operations", [])):
-            binding_errors.append("approval operations do not exactly match runtime actual_operations")
-        if set(approval["targets"]) != set(boundary.get("targets", [])):
-            binding_errors.append("approval targets do not exactly match runtime targets")
-        if approval["environment"] != boundary.get("environment"):
-            binding_errors.append("approval environment does not match the imminent action")
-        if boundary.get("action_gate") != cfg.get("approval_binding_required_for_gate", "REQUIRE_EXPLICIT_APPROVAL"):
-            warnings.append(f"approval object was supplied for action_gate={boundary.get('action_gate')!r}")
-        if binding_errors:
-            binding = "INVALID"
-            errors.extend(binding_errors)
+    binding, binding_errors, binding_warnings = _validate_action_binding(
+        approval, boundary, kind="approval", required_gate=cfg.get("approval_binding_required_for_gate", "REQUIRE_EXPLICIT_APPROVAL"), consume=consume
+    )
+    errors.extend(binding_errors)
+    warnings.extend(binding_warnings)
 
     replay_protection = "UNVERIFIED"
     if consume and replay_registry is None:
@@ -201,3 +210,20 @@ def validate_approval_assertion(
         "errors": errors,
         "warnings": warnings,
     }
+
+
+def validate_consumption_cli_args(args, parser) -> None:
+    """Reject mixed actions before any possible ledger or other side effect."""
+    if (args.consume_approval or args.consume_override) and any((
+        args.distribution, args.trusted_manifest, args.release_manifest, args.emit_trust_manifest,
+        args.bootstrap_project, args.readiness, args.project_root, args.project_file,
+        args.action_boundary and args.runtime_action,
+        args.policy, args.compiled_policy, args.route is not None,
+        args.consume_approval and (args.protected_override or args.override_ledger or args.consume_override),
+        args.consume_override and (args.approval_assertion or args.approval_ledger),
+    )):
+        parser.error("approval/override consumption requires one imminent action and cannot be combined with other validation or write operations")
+    if args.consume_approval and not args.approval_assertion:
+        parser.error("--consume-approval requires --approval-assertion")
+    if args.consume_override and not args.protected_override:
+        parser.error("--consume-override requires --protected-override")

@@ -98,7 +98,7 @@
 
 **Operation semantic requirements**
 
-- `tracked_delete_recoverability`: operations `filesystem.tracked_delete`; required details `recoverability`, `recovery_revision`; allowed environments `local`, `test`
+- `tracked_delete_recoverability`: operations `filesystem.tracked_delete`; required details `recoverability`, `recovery_revision`; required types `recovery_revision`: `string`; allowed environments `local`, `test`
 
 **Canonical operation catalog**
 
@@ -177,4 +177,4 @@
 - protected override gate: `PROHIBITED_WITHOUT_OVERRIDE`
 - protected override schema: `PROTECTED_OVERRIDE.schema.json`
 - protected override max TTL: `900` seconds
-- action digest format: `universal-agent-docs-action-digest-v3`
+- action digest format: `universal-agent-docs-action-digest-v4`

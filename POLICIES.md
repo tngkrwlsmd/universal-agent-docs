@@ -169,11 +169,13 @@ Profile C enforced surface에서는 최소한 다음 조건을 fail-closed로 �
 - canonical actual operations와 wildcard가 아닌 concrete targets
 - environment, correlation ID, **execution nonce**
 - `single_use=true`, issued/expires timestamp
-- 현재 imminent action의 **action digest v3**
+- 현재 imminent action의 **action digest v4**
 
-`action digest v3`는 policy schema와 **`POLICY_CONTRACT.json` canonical JSON의 SHA-256(`policy_contract_digest`)**, adapter identity/surface/version/source, correlation ID와 execution nonce, planned/actual operations, affected resources, concrete targets, environment, exposure facts, optional declared Exposure/runtime Effect, actual action text와 **`semantic_details` 전체**를 canonical JSON으로 직렬화한 SHA-256이다. approval의 digest/correlation/nonce/operation/target/environment가 실행 직전 boundary와 하나라도 다르면 binding은 무효다. semantic parameter나 adapter가 바뀌어도 digest가 바뀌므로 문자열이 같더라도 의미가 다른 action으로 전용하기 어렵다.
+`action digest v4`는 policy schema와 **`POLICY_CONTRACT.json` canonical JSON의 SHA-256(`policy_contract_digest`)**, adapter identity/surface/version/source, correlation ID와 execution nonce, planned/actual operations, affected resources, concrete targets, environment, exposure facts, optional declared Exposure/runtime Effect, actual action text와 **`semantic_details` 전체**를 canonical JSON으로 직렬화한 SHA-256이다. approval의 digest/correlation/nonce/operation/target/environment가 실행 직전 boundary와 하나라도 다르면 binding은 무효다. semantic parameter나 adapter가 바뀌어도 digest가 바뀌므로 문자열이 같더라도 의미가 다른 action으로 전용하기 어렵다.
 
-exact replay는 digest binding만으로 막지 않는다. higher-authority runtime은 `approval_id`와 `execution_nonce`를 **원자적으로 한 번만 소비하는 registry/ledger**를 가져야 한다. reference validator는 `--approval-ledger <sqlite>`와 `--consume-approval`로 이 동작을 제공하며 첫 소비는 `CONSUMED`, 동일 approval/nonce의 두 번째 소비는 `REPLAY_DETECTED`로 거부한다. ledger 없이 schema/binding만 검사하면 `replay_protection=UNVERIFIED`다.
+Digest v4 (policy schema 17): semantic 숫자는 유한 binary64·안전 정수 범위(±2^53−1)만 허용한다. 정수값 실수와 음의 영은 정수로 정규화하며(1.0→1, −0→0), boolean은 구별한다. 비정수는 hash payload에서만 `{"$binary64":"<16자리 소문자 big-endian IEEE-754 hex>"}`로 표현한다. 원본 semantic detail은 scalar이므로 충돌하지 않는다. 객체 key는 Unicode code point 순서, UTF-8, 공백 없는 JSON으로 직렬화한다. NaN/Infinity/overflow와 중복 key를 거부한다. v3 승인·override는 새 digest·nonce·승인이 필요하다.
+
+exact replay는 digest binding만으로 막지 않는다. higher-authority runtime은 `approval_id`와 `execution_nonce`를 **원자적으로 한 번만 소비하는 registry/ledger**를 가져야 한다. reference validator는 `--approval-ledger <sqlite>`와 `--consume-approval`로 이 동작을 제공하며 첫 소비는 `CONSUMED`, 동일 approval/nonce의 두 번째 소비는 `REPLAY_DETECTED`로 거부한다. ledger 없이 schema/binding만 검사하면 `replay_protection=UNVERIFIED`다. 소비는 PASS boundary와 정확한 binding 및 해당 gate가 있고 다른 필수 검증 실패가 없을 때만 수행한다. boundary 없는 객체 검사나 다른 gate의 객체는 검사할 수 있으나 소비할 수 없다.
 
 approval의 유효기간은 `issued_at`부터 최대 30분이며 이를 넘으면 fail-closed한다. validator는 approval schema, canonical operation, concrete target, 시간 유효성/TTL, exact action binding과 선택적 single-use ledger 소비를 확인할 수 있지만 issuer identity/authority를 인증하지 않는다. 따라서 local `VALID`/`binding=VALID`/`CONSUMED`는 `AUTHORIZED`와 동일하지 않으며 higher-authority runtime이 producer/issuer/transport를 검증해야 한다.
 
@@ -518,6 +520,7 @@ Bootstrap:
 - **E2E**: 전체 사용자 흐름.
 
 ### Scenario playbook
+<!-- compiled-context:reference -->
 
 필요한 위험에만 적용한다.
 
@@ -664,6 +667,7 @@ line coverage 숫자만으로 충분하다고 가정하지 않는다. 프로젝�
 critical rule이 검증되지 않았다면 release/QA 제한사항으로 명시한다.
 
 ### Canonical risk scenarios — reference/playbook
+<!-- compiled-context:reference -->
 
 아래 `test.scenario.*`는 **관련 위험이 있을 때만** 적용하는 canonical reference다. 실제 시나리오를 수행하는 operation이므로 모두 Execution policy를 함께 적용해 command contract와 Effect × Exposure gate를 거친다. 공통 규범은 위 `Core rules`, `Evidence levels`, `Scenario playbook`, `Result status and claims`가 소유하며 이 절은 구현 체크포인트를 반복하지 않고 위험별 차이만 보충한다.
 
@@ -874,9 +878,9 @@ Regression / Coverage:
 
 ### Pre-development branch and active-work check
 
-**새 개발 단위 전**, 해당 저장소의 최신 기본 branch, 전체 원격 작업 branch(페이지 끝까지), 열린 PR, 대기·실행 중인 CI/원격 작업, working tree와 미수용 변경을 확인한다. 오래된 대화 기록으로 현재 상태를 대체하지 않는다.
+**새 개발 단위 전**, 해당 저장소의 최신 기본 branch, 전체 원격 작업 branch(페이지 끝까지), 허용된 경우에만 열린 PR, 대기·실행 중인 CI/원격 작업, working tree와 미수용 변경을 확인한다. 오래된 대화 기록으로 현재 상태를 대체하지 않는다.
 
-- 불필요한 임시·진단 branch는 개발 전에 정리 후보로 검토한다. 각 branch의 고유 변경·검증 근거·소유권·PR·활성 참조를 확인하며, **커밋 이력만으로 보존하거나 병합 여부만으로 삭제하지 않는다.**
+- 불필요한 임시·진단 branch는 개발 전에 정리 후보로 검토한다. 각 branch의 고유 변경·검증 근거·소유권·허용된 경우 PR·활성 참조를 확인하며, **커밋 이력만으로 보존하거나 병합 여부만으로 삭제하지 않는다.**
 - 안전성이 확인된 정확한 branch만 비강제로 삭제한 뒤 ref 부재를 재조회한다. 기본·보호 branch, 미수용 자산, 활성 작업의 ref는 보존한다. 불명확하면 사유를 기록하고 보류한다.
 - 기본 branch만 있다면 정리하지 않는다. 다른 저장소로 범위를 넓히거나 승인·CI를 우회하지 않는다. 통합 후 정리에도 [Post-integration temporary branch hygiene](#post-integration-temporary-branch-hygiene)를 적용한다.
 
@@ -895,8 +899,9 @@ Regression / Coverage:
 - 테스트가 실패하거나 실행되지 않았다면 상태를 숨기지 않는다.
 
 ### Long-running commit/push checkpoints
+<!-- compiled-context:reference -->
 
-작업 전체를 반드시 하나의 commit/push로 끝낼 필요는 없다. 작업이 길거나 변경 범위·위험·검증 지점이 분리되는 경우에는 **안전한 논리적 하위 작업 단위**로 commit하고 필요하면 각 checkpoint를 push할 수 있다. commit/push 분할은 단순 진행률 표시가 아니라 복구·검토·handoff가 가능한 검증 경계를 만드는 데 사용한다.
+작업 전체를 반드시 하나의 commit/push로 끝낼 필요는 없다. 작업이 길거나 변경 범위·위험·검증 지점이 분리되는 경우에는 **안전한 논리적 하위 작업 단위**로 commit하고 필요하면 각 checkpoint를 push할 수 있다. commit/push 분할은 단순 진행률 표시가 아니라 복구·검토·handoff가 가능한 검증 경계를 만드는 데 사용한다. checkpoint마다 관련 검증을 통과하고 최종 누적 변경을 회귀 검증한다. gate를 우회하지 않으며 장기 작업에서는 아래 세부 규칙을 적용한다.
 
 - 각 중간 commit은 하나의 설명 가능한 목적을 가지며 unrelated change를 섞지 않는다.
 - 각 checkpoint는 그 단계의 변경에 적합한 좁은 검증을 통과해 **독립적으로 검토·재현 가능한 상태**여야 한다. 실행하지 못한 검증이나 알려진 제한은 숨기지 않는다.
@@ -908,26 +913,27 @@ Regression / Coverage:
 
 ### 기본 branch 통합 workflow
 
-기본적으로 PR을 만들지 않는다. PR을 사용자가 금지하거나 opt-in으로 제한했다면 명시적 허가 없이 생성하지 않는다. 저장소 보호 규칙과 충돌하면 PR 자동 생성이나 보호 우회 대신 중단·보고한다. PR 허가는 제한된 connector의 사용 허가가 아니다.
+기본적으로 PR을 만들지 않고 직접 main 반영이 가능하다. 프로젝트 또는 사용자가 PR을 금지하면 생성뿐 아니라 조회·검색·수정·댓글·리뷰·승인·병합 등 모든 PR 작업을 수행하지 않는다. opt-in으로 제한된 범위도 명시적 허가 없이 사용하지 않는다. 저장소 보호 규칙과 충돌하면 PR 자동 생성이나 보호 우회 대신 중단·보고한다. PR 허가는 제한된 connector의 사용 허가가 아니다.
 
 기본 통합 순서는 저장소의 **실제 실행 가능한 검증 경로**에 따라 결정한다.
 
 ```text
 main · 저장소 규칙 · runner 권한 확인
-→ 작업 branch(필요시) 및 정적·로컬 검증
+→ 작업 branch(필요시) 및 증분식 로컬 감사
 → 코드·문서 정합성 확인
 → 허용된 branch CI가 있다면 검증
 → 최신 main/fast-forward 및 필수 gate 확인
-→ 비강제 main 통합
-→ 요구된 main CI 또는 main SHA 중앙 수동 검증
+→ 비강제 직접 main 반영
+→ 필수 main CI 또는 필요 시 선택적 main SHA 검증
 → 실측 PASS/NOT TESTED 구분
 ```
 
 - branch CI는 허용·제공되는 경우에만 사용한다. 중앙 main-SHA 수동 CI 전용 저장소에 branch CI를 자동 추가·실행하거나 미실행을 PASS로 표현하지 않는다.
 - privileged self-hosted에는 불신 PR/fork/branch 코드를 자동 실행하지 않는다. 중앙 수동 CI는 승인된 등록부·프로필·범위·정확한 검토 `main` SHA·별도 실행 요청이 필요하다. source/health PASS는 MySQL·browser·GUI·병원 FULL QA가 아니다.
 - GitHub-hosted 금지 저장소에서는 검사 크기나 runner offline을 이유로 hosted를 우회 사용하지 않는다. 승인된 로컬·자체 실행기 검증 또는 `NOT TESTED`로 처리한다.
+- main 반영 전 증분식 로컬 감사: 변경 diff와 영향받는 호출/계약/설정/문서, 직접 관련 테스트를 식별해 변경 단위 검증을 수행하고 마지막에는 누적 변경 전체 영향을 점검한다. 변경 없는 증거는 동일 revision·환경·범위에서만 재사용한다. 위험·계약·배포 변경이나 불확실성이 있으면 검증 범위를 확대한다. 프로젝트 특화 필수 gate는 별도로 통과해야 한다.
 - 통합 전 필수 검증 실패 시 중단한다. `main`이 이동했다면 최신 기준으로 갱신·재검증한다.
-- 통합 후 필수 CI/수동 검증이 미통과면 완료로 보고하지 않는다. 적용 상태·검증 상태를 구분한다.
+- 통합 후 프로젝트에서 필수로 지정한 CI/수동 검증이 미통과면 완료로 보고하지 않는다. 선택 검사는 필요성과 승인된 경로에 따라 실행하며 미실행은 NOT TESTED로 구분한다. 적용 상태·검증 상태를 구분한다.
 - ruleset이 직접 통합을 막으면 강제 푸시·승인 생략·자동 PR 없이 중단하고 승인 경로를 확인한다.
 
 ### 작업 종료 전 문서 정합성
@@ -964,7 +970,7 @@ push 전 branch, remote target, remote 최신 상태, 포함 commit, secret/대�
 수용된 변경을 기본 branch에 통합한 뒤에는 이번 작업이 만든 임시 개발·진단·검증 branch를 점검한다. **불필요한 branch를 계속 완료 대기 상태로 남기지 않되, 소유권과 보존 근거 없이 일괄 삭제하지 않는다.**
 
 - 삭제 전 각 ref가 최신 기본 branch에 통합되었거나 유일한 코드·검증 증거가 별도로 안전하게 보존된 상태인지 확인한다.
-- 해당 ref를 참조하는 활성 CI·원격 job·PR, 다른 작업자의 변경 또는 미완료 작업이 없는지 확인한다. 대기·실행 중인 작업의 ref를 먼저 제거하지 않는다.
+- 해당 ref를 참조하는 활성 CI·원격 job·허용된 경우 PR, 다른 작업자의 변경 또는 미완료 작업이 없는지 확인한다. 대기·실행 중인 작업의 ref를 먼저 제거하지 않는다.
 - 삭제가 허용된 ref만 정확한 이름으로 비강제 삭제하고, 삭제 후 남은 ref를 확인한다. 프로젝트가 별도의 보존·정리 지침을 정의했다면 그 지침을 따른다.
 - 삭제 권한·안전성·진행 중 작업이 불명확하면 임의로 지우지 않고 미정리 branch와 이유를 보고한다.
 
@@ -1009,7 +1015,7 @@ Export는 공식 외부 규격, encoding, delimiter/escaping/quoting, date, newl
 - 임시 디렉터리를 안전하게 사용한다.
 - 생성 파일은 가능하면 실제 소비 프로그램/parser/schema validator로 다시 연다.
 - recursive local delete는 생성물이라는 이유가 확인된 conventional build/cache output에만 `filesystem.generated_delete`를 사용한다. 그 외 파일·디렉터리 삭제는 `filesystem.delete`로 분류해 복구 불가능한 사용자 작업물을 L2로 축소하지 않는다.
-- version-control adapter가 대상이 현재 revision에 존재하는 **clean tracked file**이고 동일 bytes를 복구할 revision을 구조적으로 확인한 경우에만 `filesystem.tracked_delete`를 사용할 수 있다. runtime은 `semantic_details.recoverability=git_tracked_clean`과 non-empty `recovery_revision`을 함께 제출해야 하며 local/test 밖에서는 이 operation을 사용하지 않는다. 수정된 tracked file, untracked file, 복구 근거가 없는 경로는 일반 `filesystem.delete`로 유지한다.
+- version-control adapter가 대상이 현재 revision에 존재하는 **clean tracked file**이고 동일 bytes를 복구할 revision을 구조적으로 확인한 경우에만 `filesystem.tracked_delete`를 사용할 수 있다. runtime은 `semantic_details.recoverability=git_tracked_clean`과 non-empty string `recovery_revision`을 함께 제출해야 하며 local/test 밖에서는 이 operation을 사용하지 않는다. 수정된 tracked file, untracked file, 복구 근거가 없는 경로는 일반 `filesystem.delete`로 유지한다.
 - 사용자가 archive 전체를 분석하라고 요청했다면 재귀적으로 모든 파일을 확인하고 일부만 처리한 상태를 성공으로 보고하지 않는다.
 
 ---

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -36,7 +37,7 @@ ADAPTER_CAPABILITY_DIGEST_KEY = "adapter_capability_digest"
 EXTENSION_TRUST_REQUIRED_ENVIRONMENTS = {"production", "public", "external"}
 _EXTENSION_NAMESPACE_RE = re.compile(r"^[a-z][a-z0-9_-]{0,62}$")
 _EXTENSION_OPERATION_RE = re.compile(r"^[a-z][a-z0-9_.-]*$")
-SUPPORTED_SCHEMA_VERSIONS = {16}
+SUPPORTED_SCHEMA_VERSIONS = {17}
 ROUTING_NORMALIZATION_ID = "nfkc_casefold_token_boundary_v3"
 ROUTING_INPUTS = ["task_text", "planned_operations", "affected_resources"]
 TASK_HINT_AUTHORITY = "advisory_only"
@@ -111,6 +112,9 @@ OPERATION_SEMANTIC_REQUIREMENTS = [
             "recoverability",
             "recovery_revision"
         ],
+        "semantic_detail_required_types": {
+            "recovery_revision": "string"
+        },
         "semantic_detail_allowed_values": {
             "recoverability": [
                 "git_tracked_clean"
@@ -128,7 +132,7 @@ TARGET_REQUIRED_EFFECT_LEVELS = ["L3", "L4"]
 TARGET_REQUIRED_EXPOSURE_LEVELS = ["X2", "X3"]
 TRUST_MANIFEST_FORMAT = "universal-agent-docs-trust-manifest-v2"
 RELEASE_MANIFEST_FORMAT = "universal-agent-docs-release-manifest-v2"
-ACTION_DIGEST_FORMAT = "universal-agent-docs-action-digest-v3"
+ACTION_DIGEST_FORMAT = "universal-agent-docs-action-digest-v4"
 RELEASE_PROVENANCE = {
     "mechanism": "github_immutable_release_and_artifact_attestation",
     "workflow": ".github/workflows/release.yml",
@@ -303,6 +307,13 @@ CANONICAL_SOURCE_ONLY_FILES = [
 ]
 CANONICAL_ALLOWED_FILES = CANONICAL_REQUIRED_FILES + CANONICAL_SOURCE_ONLY_FILES
 
+
+def managed_bundle_paths(root: Path, suffixes: set[str]) -> list[Path]:
+    """Scan only declared, present policy files (source-only files are optional in consumers)."""
+    return sorted(root / rel for rel in CANONICAL_ALLOWED_FILES
+                  if Path(rel).suffix.lower() in suffixes and (root / rel).is_file())
+
+
 @dataclass
 class Check:
     name: str
@@ -310,13 +321,33 @@ class Check:
     detail: str = ""
 
 
+def _reject_json_constant(value: str):
+    raise ValueError(f"non-finite JSON number: {value}")
+
+
+def _finite_json_float(value: str) -> float:
+    result = float(value)
+    if not math.isfinite(result):
+        raise ValueError(f"non-finite JSON number: {value}")
+    return result
+
+
+def _unique_json_object(pairs):
+    output = {}
+    for key, value in pairs:
+        if key in output:
+            raise ValueError(f"duplicate JSON object key: {key!r}")
+        output[key] = value
+    return output
+
+
 def load_json(path: Path):
     with path.open("r", encoding="utf-8") as f:
-        return json.load(f)
+        return json.load(f, parse_constant=_reject_json_constant, parse_float=_finite_json_float, object_pairs_hook=_unique_json_object)
 
 
 def _canonical_json_digest(value: object) -> str:
-    encoded = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    encoded = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8")
     return "sha256:" + hashlib.sha256(encoded).hexdigest()
 
 
@@ -698,5 +729,5 @@ def canonical_policy_contract_digest(contract: dict) -> str:
     The project intentionally has no date/version suffix in its artifact name. Approval
     binding instead pins the exact canonical JSON semantics of POLICY_CONTRACT.json.
     """
-    encoded = json.dumps(contract, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    encoded = json.dumps(contract, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8")
     return "sha256:" + hashlib.sha256(encoded).hexdigest()

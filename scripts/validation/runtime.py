@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
+import struct
 from pathlib import Path
 from typing import Iterable
 
@@ -35,6 +37,26 @@ from .risk import (
 )
 from .routing import infer_operations, load_routing_aliases, operation_catalog, route_policies
 
+MAX_INTEROPERABLE_INTEGER = (1 << 53) - 1
+
+
+def _digest_semantic_scalar(value):
+    """Canonical hash-only representation of a JSON scalar, independent of float formatting."""
+    if value is None or isinstance(value, (str, bool)):
+        return value
+    if isinstance(value, (int, float)):
+        if isinstance(value, float) and not math.isfinite(value):
+            raise ValueError("must be a finite JSON number")
+        if abs(value) > MAX_INTEROPERABLE_INTEGER:
+            raise ValueError("number exceeds interoperable JSON safe range")
+        if isinstance(value, int) or value.is_integer():
+            return int(value)
+        # User semantic_details accepts scalars only; this tagged object cannot collide
+        # with input strings or user-provided objects.
+        return {"$binary64": struct.pack(">d", value).hex()}
+    raise ValueError("must be a JSON scalar")
+
+
 def canonical_action_digest_payload(
     *,
     policy_schema_version: int,
@@ -55,12 +77,14 @@ def canonical_action_digest_payload(
 ) -> dict:
     """Return the exact security-relevant payload bound by approval/override.
 
-    Digest v3 deliberately binds policy identity, adapter identity, semantic parameters,
+    Digest v4 deliberately binds policy identity, adapter identity, semantic parameters,
     and a single-use execution nonce so changing any execution-relevant meaning changes
     the digest.
     """
     normalized_adapter = {} if adapter is None else {k: adapter[k] for k in sorted(adapter)}
-    normalized_semantics = {} if semantic_details is None else {k: semantic_details[k] for k in sorted(semantic_details)}
+    normalized_semantics = {
+        key: _digest_semantic_scalar(value) for key, value in sorted((semantic_details or {}).items())
+    }
     return {
         "format": ACTION_DIGEST_FORMAT,
         "policy_schema_version": policy_schema_version,
@@ -83,7 +107,7 @@ def canonical_action_digest_payload(
 
 def compute_action_digest(**kwargs) -> str:
     payload = canonical_action_digest_payload(**kwargs)
-    encoded = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    encoded = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8")
     return "sha256:" + hashlib.sha256(encoded).hexdigest()
 
 
@@ -265,6 +289,17 @@ def evaluate_execution_boundary(
 
     supplied_semantic_values = semantic_details if isinstance(semantic_details, dict) else {}
     semantic_values = dict(supplied_semantic_values)
+    invalid_semantics = semantic_details is not None and not isinstance(semantic_details, dict)
+    if invalid_semantics:
+        errors.append("semantic_details must be an object")
+    for key, value in semantic_values.items():
+        try:
+            if not isinstance(key, str):
+                raise ValueError("key must be a string")
+            _digest_semantic_scalar(value)
+        except ValueError as exc:
+            errors.append(f"semantic_details.{key}: {exc}")
+            invalid_semantics = True
     if used_extension_operations:
         for reserved_key in (OPERATION_EXTENSION_DIGEST_KEY, ADAPTER_CAPABILITY_DIGEST_KEY):
             if reserved_key in semantic_values:
@@ -289,6 +324,9 @@ def evaluate_execution_boundary(
                 errors.append(
                     f"operation semantic requirement {rule.get('id')!r} requires semantic_details.{key}"
                 )
+        for key, required_type in rule.get("semantic_detail_required_types", {}).items():
+            if required_type == "string" and not isinstance(semantic_values.get(key), str):
+                errors.append(f"operation semantic requirement {rule.get('id')!r} requires semantic_details.{key} to be a string")
         for key, allowed in rule.get("semantic_detail_allowed_values", {}).items():
             if key in semantic_values and semantic_values[key] not in allowed:
                 errors.append(
@@ -398,7 +436,7 @@ def evaluate_execution_boundary(
 
     normalized_exposure_facts = exposure_result["facts"]
     action_digest = None
-    if correlation and not exposure_result["errors"]:
+    if correlation and not exposure_result["errors"] and not invalid_semantics:
         action_digest = compute_action_digest(
             policy_schema_version=contract.get("schema_version"),
             policy_contract_digest=canonical_policy_contract_digest(contract),

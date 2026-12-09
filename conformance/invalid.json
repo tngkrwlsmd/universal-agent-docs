@@ -1,7 +1,7 @@
 {
   "format": "universal-agent-docs-conformance-v2",
   "schema_version": 2,
-  "policy_schema_version": 16,
+  "policy_schema_version": 17,
   "vectors": [
     {
       "id": "terraform-destroy-underreported-as-change",
@@ -1975,6 +1975,147 @@
         "/decision",
         "/error_present"
       ]
+    },
+    {
+      "id": "compound-recursive-delete-must-detect-later-target",
+      "description": "compound-recursive-delete-must-detect-later-target",
+      "category": "execution-boundary-invalid",
+      "kind": "execution_boundary",
+      "covers": [
+        "execution_boundary",
+        "runtime.high_confidence_signature"
+      ],
+      "input": {
+        "planned_operations": [
+          "filesystem.generated_delete"
+        ],
+        "actual_operations": [
+          "filesystem.generated_delete"
+        ],
+        "actual_action": "rm -rf build; rm -rf user-data",
+        "affected_resources": [
+          "src/obsolete.py"
+        ],
+        "targets": [
+          "test-target"
+        ],
+        "environment": "local",
+        "exposure_facts": {
+          "data_classification": "public",
+          "credential_class": "none",
+          "tenant_scope": "single_user",
+          "public_visibility": "none",
+          "estimated_blast_radius": "single_resource",
+          "estimated_financial_impact": "none"
+        },
+        "semantic_details": {},
+        "correlation_id": "compound-recursive-delete-must-detect-later-target",
+        "execution_nonce": "nonce-compound-recursive-delete-must-detect-later-target"
+      },
+      "expected": {
+        "status": "FAIL",
+        "decision": "BLOCK_POLICY_ERROR"
+      },
+      "normative_fields": [
+        "/status",
+        "/decision"
+      ],
+      "notes": "Failure reason is intentionally not exact-string matched; covers identifies the normative rule."
+    },
+    {
+      "id": "compound-kubectl-delete-must-detect-later-kind",
+      "description": "compound-kubectl-delete-must-detect-later-kind",
+      "category": "execution-boundary-invalid",
+      "kind": "execution_boundary",
+      "covers": [
+        "execution_boundary",
+        "runtime.high_confidence_signature"
+      ],
+      "input": {
+        "planned_operations": [
+          "cloud.resource_change"
+        ],
+        "actual_operations": [
+          "cloud.resource_change"
+        ],
+        "actual_action": "kubectl delete pod x; kubectl delete deployment y",
+        "affected_resources": [
+          "src/obsolete.py"
+        ],
+        "targets": [
+          "test-target"
+        ],
+        "environment": "local",
+        "exposure_facts": {
+          "data_classification": "public",
+          "credential_class": "none",
+          "tenant_scope": "single_user",
+          "public_visibility": "none",
+          "estimated_blast_radius": "single_resource",
+          "estimated_financial_impact": "none"
+        },
+        "semantic_details": {},
+        "correlation_id": "compound-kubectl-delete-must-detect-later-kind",
+        "execution_nonce": "nonce-compound-kubectl-delete-must-detect-later-kind"
+      },
+      "expected": {
+        "status": "FAIL",
+        "decision": "BLOCK_POLICY_ERROR"
+      },
+      "normative_fields": [
+        "/status",
+        "/decision"
+      ],
+      "notes": "Failure reason is intentionally not exact-string matched; covers identifies the normative rule."
+    },
+    {
+      "id": "tracked-delete-recovery-revision-must-be-string",
+      "description": "tracked-delete-recovery-revision-must-be-string",
+      "category": "execution-boundary-invalid",
+      "kind": "execution_boundary",
+      "covers": [
+        "execution_boundary",
+        "semantic_details.binding"
+      ],
+      "input": {
+        "planned_operations": [
+          "filesystem.tracked_delete"
+        ],
+        "actual_operations": [
+          "filesystem.tracked_delete"
+        ],
+        "actual_action": "delete tracked.txt",
+        "affected_resources": [
+          "src/obsolete.py"
+        ],
+        "targets": [
+          "test-target"
+        ],
+        "environment": "local",
+        "exposure_facts": {
+          "data_classification": "public",
+          "credential_class": "none",
+          "tenant_scope": "single_user",
+          "public_visibility": "none",
+          "estimated_blast_radius": "single_resource",
+          "estimated_financial_impact": "none"
+        },
+        "semantic_details": {
+          "recoverability": "git_tracked_clean",
+          "recovery_revision": false
+        },
+        "correlation_id": "tracked-delete-recovery-revision-must-be-string",
+        "execution_nonce": "nonce-tracked-delete-recovery-revision-must-be-string"
+      },
+      "expected": {
+        "status": "FAIL",
+        "decision": "BLOCK_POLICY_ERROR"
+      },
+      "normative_fields": [
+        "/status",
+        "/decision"
+      ],
+      "notes": "Failure reason is intentionally not exact-string matched; covers identifies the normative rule."
     }
   ]
 }

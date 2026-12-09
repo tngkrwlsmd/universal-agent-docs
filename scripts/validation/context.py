@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import json
+import sys
 from pathlib import Path
 from typing import Iterable
 
-from .contract import AGENTS_PATH, POLICIES_PATH
+from .contract import AGENTS_PATH, POLICIES_PATH, ROOT, CONTRACT_PATH, SUPPORTED_SCHEMA_VERSIONS, load_json
+from .integrity import verify_trust_manifest
 from .readiness import extract_policy_sections
 from .routing import operation_catalog, route_policies
 
@@ -21,17 +24,34 @@ def extract_always_on_invariants(path: Path = AGENTS_PATH) -> str:
     return text[start:end].strip()
 
 
-def _compact_policy_section(section: str) -> str:
-    """Drop task-irrelevant completion-report subsections without rewriting policy prose."""
+def _compact_policy_section(section: str, operations: set[str]) -> str:
+    """Keep normative prose; defer only explicitly identified reference/report material."""
     lines = section.splitlines()
     kept: list[str] = []
     skipping = False
-    for line in lines:
+    reference = False
+    for index, line in enumerate(lines):
         if line.startswith("### "):
-            heading = line[4:].strip().casefold()
-            skipping = "completion report" in heading
+            heading = line[4:].strip()
+            skipping = "completion report" in heading.casefold() or heading == "Execution completion evidence"
+            reference = index + 1 < len(lines) and lines[index + 1] == "<!-- compiled-context:reference -->"
+            if heading == "Execution completion evidence":
+                kept.extend([line, "외부 부작용·민감 접근·capability 제약이 중요한 작업은 원문 보고 양식(--policy execution)을 확인한다.", ""])
+            if reference:
+                kept.extend([line, "", "세부 항목은 해당 primary-owner 원문(`--policy`)에서 확인한다. 관련 위험에는 반드시 적용한다.", ""])
+                continue
         elif line.startswith("## "):
-            skipping = False
+            skipping = reference = False
+        if reference:
+            if line == "<!-- compiled-context:reference -->":
+                continue
+            if line.startswith("- "):
+                # Include explicitly selected canonical scenarios, defer other reference bullets.
+                if line.startswith("- **`test.scenario.") and any(f"`{operation}`" in line for operation in operations):
+                    kept.append(line)
+                continue
+            kept.append(line)
+            continue
         if not skipping:
             kept.append(line)
     return "\n".join(kept).strip()
@@ -69,9 +89,10 @@ def compile_policy_view(
         })
     raw_policy_sections = extract_policy_sections(contract, routing["policies"], POLICIES_PATH)
     policy_sections = {
-        policy_id: _compact_policy_section(section)
+        policy_id: _compact_policy_section(section, set(routing["canonical_operations"]))
         for policy_id, section in raw_policy_sections.items()
     }
+    always_on = extract_always_on_invariants()
     extension_used = any("extension_namespace" in item for item in operation_contracts)
     return {
         "status": routing["routing_status"],
@@ -80,7 +101,7 @@ def compile_policy_view(
             "machine_contract": "POLICY_CONTRACT.json",
             "human_policy": "POLICIES.md",
         },
-        "always_on_invariants": extract_always_on_invariants(),
+        "always_on_invariants": always_on,
         "routing": routing,
         "operations": operation_contracts,
         "policy_sections": policy_sections,
@@ -96,7 +117,7 @@ def compile_policy_view(
         "context_metrics": {
             "full_policy_chars": len(POLICIES_PATH.read_text(encoding="utf-8")),
             "selected_policy_chars": sum(len(section) for section in policy_sections.values()),
-            "always_on_chars": len(extract_always_on_invariants()),
+            "always_on_chars": len(always_on),
         },
     }
 
@@ -144,3 +165,47 @@ def render_compiled_policy_view(view: dict) -> str:
         lines.extend(["", "## Applicable primary-owner policy sections", ""])
         lines.append("\n\n".join(view["policy_sections"].values()))
     return "\n".join(lines).rstrip() + "\n"
+
+
+def run_verified_core_query(args, parser) -> int:
+    """Fast, non-authorizing guidance using an independently trusted core manifest."""
+    if not args.trusted_manifest or not (args.policy or args.compiled_policy or args.route is not None):
+        parser.error("--verified-query requires --trusted-manifest and a policy or route query")
+    if args.policy and (args.compiled_policy or args.route is not None):
+        parser.error("--verified-query accepts one guidance query at a time")
+    if any((args.action_boundary, args.runtime_action, args.readiness, args.project_root, args.project_file,
+            args.distribution, args.release_manifest, args.emit_trust_manifest, args.approval_assertion,
+            args.approval_ledger, args.consume_approval, args.protected_override, args.override_ledger,
+            args.consume_override, args.bootstrap_project, args.bootstrap_output, args.bootstrap_force,
+            args.operation_extension, args.adapter_capabilities, args.trusted_extension_digest, args.trusted_capability_digest)):
+        parser.error("--verified-query is only for core read-only guidance; cannot be combined with validation, extension, or consumption actions")
+    result = {"bundle": {"status": "NOT_RUN", "checks": [], "mode": "trusted_core_query"}}
+    try:
+        contract = load_json(CONTRACT_PATH)
+        integrity = verify_trust_manifest(args.trusted_manifest, ROOT)
+        result["integrity"] = integrity
+        if integrity["status"] != "PASS" or contract.get("schema_version") not in SUPPORTED_SCHEMA_VERSIONS:
+            raise ValueError("trusted core manifest or schema version mismatch")
+        if args.compiled_policy:
+            view = compile_policy_view(contract, args.route or "", args.operation, args.resource, args.routing_mode)
+            result["compiled_policy"] = view
+            rendered, status = render_compiled_policy_view(view), view["status"]
+        elif args.policy:
+            sections = extract_policy_sections(contract, args.policy, POLICIES_PATH)
+            result["policy_sections"] = sections
+            rendered, status = "\n\n".join(sections.values()), "PASS"
+        else:
+            routing = route_policies(contract, args.route, args.operation, args.resource, args.routing_mode)
+            result["routing"] = routing
+            rendered, status = json.dumps(routing, ensure_ascii=False, indent=2), routing["routing_status"]
+    except (ValueError, OSError, KeyError, TypeError) as exc:
+        result["error"] = str(exc)
+        rendered, status = str(exc), "FAIL"
+    if args.as_json:
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+    elif "error" in result:
+        print(rendered, file=sys.stderr)
+    else:
+        print("Trusted core integrity: PASS; full bundle validation: NOT_RUN", file=sys.stderr)
+        print(rendered)
+    return int(status == "FAIL")

@@ -40,6 +40,41 @@ class ExecutionBoundaryTests(unittest.TestCase):
             semantic_details=semantic_details or {},
         )
 
+    def test_compound_high_confidence_signatures_detect_later_dangerous_actions(self):
+        for action, operation, missing in [
+            ("rm -rf build; rm -rf user-data", "filesystem.generated_delete", "filesystem.delete"),
+            ("rm -rf user-data; rm -rf build", "filesystem.generated_delete", "filesystem.delete"),
+            ("kubectl delete pod x; kubectl delete deployment y", "cloud.resource_change", "cloud.resource_delete"),
+            ("git push --force; echo done", "git.push", "git.destructive_change"),
+        ]:
+            with self.subTest(action=action):
+                result = self.evaluate([operation], [operation], action=action, targets=["test-resource"])
+                self.assertEqual("FAIL", result["status"], result)
+                self.assertIn(missing, result["hard_action_hint_gaps"], result)
+
+    def test_tracked_delete_requires_nonempty_string_recovery_revision(self):
+        for revision in (False, 0, None, ""):
+            with self.subTest(revision=revision):
+                result = self.evaluate(["filesystem.tracked_delete"], ["filesystem.tracked_delete"],
+                    targets=["tracked.txt"], semantic_details={"recoverability":"git_tracked_clean", "recovery_revision":revision})
+                self.assertEqual("FAIL", result["status"], result)
+        result = self.evaluate(["filesystem.tracked_delete"], ["filesystem.tracked_delete"],
+            targets=["tracked.txt"], semantic_details={"recoverability":"git_tracked_clean", "recovery_revision":"abc123"})
+        self.assertEqual("PASS", result["status"], result)
+
+    def test_action_digest_normalizes_integral_numbers_but_not_booleans(self):
+        def boundary(value):
+            return self.evaluate(["code.modify"], ["code.modify"], semantic_details={"value":value})
+        for a,b in ((1,1.0),(0,-0.0),(-2,-2.0)):
+            self.assertEqual(boundary(a)["action_digest"], boundary(b)["action_digest"])
+        self.assertNotEqual(boundary(1)["action_digest"], boundary(True)["action_digest"])
+        self.assertNotEqual(boundary(1.0)["action_digest"], boundary(1.5)["action_digest"])
+        self.assertNotEqual(boundary(1.5)["action_digest"], boundary("3ff8000000000000")["action_digest"])
+        for value in (float("nan"), float("inf"), float("-inf"), 2**53, float(2**53)):
+            result = boundary(value)
+            self.assertEqual("FAIL", result["status"], result)
+            self.assertIsNone(result["action_digest"])
+
     def test_actual_operation_outside_plan_is_blocked(self):
         r = self.evaluate(
             ["code.modify"],
@@ -282,6 +317,17 @@ class RuntimeActionTests(unittest.TestCase):
             self.assertEqual("PASS", result["schema_status"])
             self.assertEqual("UNVERIFIED", result["adapter_trust"])
             self.assertEqual("NOT_ESTABLISHED", result["authorization"])
+
+    def test_runtime_json_rejects_nonfinite_duplicate_and_overflow_values(self):
+        for literal in ("NaN", "Infinity", "-Infinity", "1e999", "1, \"value\": 2"):
+            with self.subTest(literal=literal), tempfile.TemporaryDirectory() as td:
+                payload = self.base_payload()
+                payload["action"]["semantic_details"]["value"] = "PLACEHOLDER"
+                path = Path(td) / "action.json"
+                path.write_text(json.dumps(payload).replace('"PLACEHOLDER"', literal), encoding="utf-8")
+                result = mod.validate_runtime_action(path, self.contract)
+                self.assertEqual("FAIL", result["status"], result)
+                self.assertEqual("FAIL", result["schema_status"], result)
 
     def test_runtime_action_rejects_unplanned_actual_operation(self):
         payload = self.base_payload()

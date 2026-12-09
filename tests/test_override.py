@@ -69,6 +69,19 @@ class OverrideTests(unittest.TestCase):
         self.assertEqual("UNVERIFIED", result["task_approval"])
         self.assertEqual("NOT_ESTABLISHED", result["authorization"])
 
+    def test_consume_requires_valid_binding_and_correct_gate(self):
+        boundary = self.boundary()
+        payload = self.make_override(boundary)
+        with tempfile.TemporaryDirectory() as td:
+            assertion, ledger = Path(td) / "assertion.json", Path(td) / "ledger.sqlite"
+            assertion.write_text(json.dumps(payload), encoding="utf-8")
+            for bad in (None, {**boundary, "status":"FAIL"}, {**boundary, "action_gate":"AUTO"}, {**boundary, "action_digest":"sha256:"+"0"*64}):
+                result = mod.validate_protected_override(assertion, self.contract, bad, replay_registry=ledger, consume=True)
+                self.assertEqual("INVALID", result["object_validity"], result)
+                self.assertFalse(ledger.exists(), result)
+            first = mod.validate_protected_override(assertion, self.contract, boundary, replay_registry=ledger, consume=True)
+            self.assertEqual("CONSUMED", first["replay_protection"], first)
+
     def test_override_single_use_registry_rejects_exact_replay(self):
         boundary = self.boundary()
         data = self.make_override(boundary)

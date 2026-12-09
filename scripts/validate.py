@@ -44,10 +44,10 @@ from validation.approval import _approval_replay_state, _parse_timestamp  # noqa
 from validation.override import *  # noqa: F401,F403,E402
 from validation.override import _override_replay_state  # noqa: F401,E402
 from validation.context import *  # noqa: F401,F403,E402
-def print_checks(checks: list[Check]) -> None:
+def print_checks(checks: list[Check], *, file=None) -> None:
     for c in checks:
         suffix = f" — {c.detail}" if c.detail else ""
-        print(f"[{c.status}] {c.name}{suffix}")
+        print(f"[{c.status}] {c.name}{suffix}", file=file)
 
 
 def main() -> int:
@@ -68,6 +68,7 @@ def main() -> int:
     parser.add_argument("--execution-nonce", default="", help="single-use runtime nonce (minimum 16 characters) bound into action digest")
     parser.add_argument("--effect", choices=["L1", "L2", "L3", "L4"], help="optional runtime-observed Effect escalation; never lowers operation floors")
     parser.add_argument("--policy", action="append", default=[], metavar="ID", help="print a primary-owner policy section by policy ID; repeatable")
+    parser.add_argument("--verified-query", action="store_true", help="read-only policy query using a separately trusted core manifest; no full bundle validation")
     parser.add_argument("--compiled-policy", action="store_true", help="compile only the policy context applicable to --operation/--resource/--route inputs")
     parser.add_argument("--operation-extension", action="append", type=Path, default=[], metavar="JSON", help="validated organization/vendor operation extension document; repeatable")
     parser.add_argument("--trusted-extension-digest", action="append", default=[], metavar="SHA256", help="out-of-band expected combined extension digest; repeatable")
@@ -91,7 +92,9 @@ def main() -> int:
     parser.add_argument("--bootstrap-force", action="store_true", help="allow --bootstrap-project to overwrite its output path")
     parser.add_argument("--json", action="store_true", dest="as_json")
     args = parser.parse_args()
-
+    validate_consumption_cli_args(args, parser)
+    if args.verified_query:
+        return run_verified_core_query(args, parser)
     contract = load_json(CONTRACT_PATH)
     result: dict = {}
     exit_code = 0
@@ -198,9 +201,12 @@ def main() -> int:
         )
         result["runtime_action"] = runtime_action_result
         boundary = runtime_action_result.get("boundary", {})
-        approval_boundary = boundary if boundary else approval_boundary
+        approval_boundary = boundary if runtime_action_result["status"] == "PASS" else {"status": "FAIL"}
         if runtime_action_result["status"] != "PASS" or str(boundary.get("decision", "")).startswith("BLOCK_"):
             exit_code = 1
+
+    if not bundle_ok or extension_exit or (args.action_boundary and result.get("execution_boundary", {}).get("status") != "PASS"):
+        approval_boundary = {"status": "FAIL"}
 
     if args.approval_assertion:
         approval_result = validate_approval_assertion(
@@ -246,9 +252,6 @@ def main() -> int:
             emitted = write_trust_manifest(args.emit_trust_manifest, ROOT)
             result["emitted_trust_manifest"] = {"path": str(args.emit_trust_manifest), "manifest": emitted}
 
-    if args.consume_override and not args.protected_override:
-        result["protected_override_error"] = "--consume-override requires --protected-override"
-        exit_code = 1
     if args.override_ledger and not args.protected_override:
         result["protected_override_error"] = "--override-ledger requires --protected-override"
         exit_code = 1
@@ -275,7 +278,7 @@ def main() -> int:
         and not args.override_ledger and not args.consume_override and not args.bootstrap_project
     )
     if compiled_only:
-        if result["bundle"]["status"] != "PASS":
+        if not bundle_ok:
             print("Bundle validation: FAIL", file=sys.stderr)
             return exit_code
         compiled = result.get("compiled_policy", {})
@@ -293,12 +296,9 @@ def main() -> int:
         and not args.bootstrap_project
     )
     if policy_only:
-        if result["bundle"]["status"] != "PASS":
+        if not bundle_ok:
             print("Bundle validation: FAIL", file=sys.stderr)
-            for check in checks:
-                if check.status != "PASS":
-                    suffix = f" — {check.detail}" if check.detail else ""
-                    print(f"[{check.status}] {check.name}{suffix}", file=sys.stderr)
+            print_checks([check for check in checks if check.status != "PASS"], file=sys.stderr)
             return exit_code
         if "policy_error" in result:
             print(result["policy_error"], file=sys.stderr)

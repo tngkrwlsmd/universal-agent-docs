@@ -208,6 +208,12 @@
         "semantic_details": {
           "type": "object",
           "maxProperties": 64,
+          "properties": {
+            "recovery_revision": {
+              "type": "string",
+              "pattern": "\\S"
+            }
+          },
           "additionalProperties": {
             "type": [
               "string",
@@ -215,7 +221,9 @@
               "integer",
               "boolean",
               "null"
-            ]
+            ],
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
           }
         },
         "execution_nonce": {

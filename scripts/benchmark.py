@@ -81,17 +81,27 @@ def collect_timing_metrics(repeat: int = 3) -> dict:
     contract = policy.load_json(ROOT / "POLICY_CONTRACT.json")
     validation_times = []
     compile_times = []
-    for _ in range(repeat):
-        start = time.perf_counter()
-        policy.bundle_checks(ROOT)
-        validation_times.append((time.perf_counter() - start) * 1000)
-        start = time.perf_counter()
-        policy.compile_policy_view(contract, operations=["code.modify"], resources=["src/auth/login.py"], routing_mode="enforcement")
-        compile_times.append((time.perf_counter() - start) * 1000)
+    integrity_times = []
+    with tempfile.TemporaryDirectory() as td:
+        manifest = Path(td) / "trusted-core.json"
+        policy.write_trust_manifest(manifest, ROOT)
+        for _ in range(repeat):
+            start = time.perf_counter()
+            policy.bundle_checks(ROOT)
+            validation_times.append((time.perf_counter() - start) * 1000)
+            start = time.perf_counter()
+            policy.compile_policy_view(contract, operations=["code.modify"], resources=["src/auth/login.py"], routing_mode="enforcement")
+            compile_times.append((time.perf_counter() - start) * 1000)
+            start = time.perf_counter()
+            integrity = policy.verify_trust_manifest(manifest, ROOT)
+            if integrity["status"] != "PASS":
+                raise RuntimeError("benchmark trust manifest verification failed")
+            integrity_times.append((time.perf_counter() - start) * 1000)
     return {
         "repeat": repeat,
         "validator_bundle_checks_ms_median": sorted(validation_times)[len(validation_times) // 2],
         "compiled_policy_ms_median": sorted(compile_times)[len(compile_times) // 2],
+        "trusted_core_integrity_ms_median": sorted(integrity_times)[len(integrity_times) // 2],
     }
 
 

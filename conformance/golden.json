@@ -1,7 +1,7 @@
 {
   "format": "universal-agent-docs-conformance-v2",
   "schema_version": 2,
-  "policy_schema_version": 16,
+  "policy_schema_version": 17,
   "vectors": [
     {
       "id": "terraform-destroy-is-cloud-delete",
@@ -3192,6 +3192,222 @@
         "/effective_effect",
         "/effective_exposure",
         "/action_gate"
+      ]
+    },
+    {
+      "id": "action-digest-integral-number-normalization",
+      "description": "An integral float and the equivalent integer have the same v4 action digest",
+      "category": "digest",
+      "kind": "digest_relation",
+      "covers": [
+        "action_digest.determinism"
+      ],
+      "input": {
+        "relation": "stable",
+        "base": {
+          "planned_operations": [
+            "code.modify"
+          ],
+          "actual_operations": [
+            "code.modify"
+          ],
+          "actual_action": "edit src/app.py",
+          "affected_resources": [
+            "src/app.py"
+          ],
+          "targets": [],
+          "environment": "local",
+          "exposure_facts": {
+            "data_classification": "public",
+            "credential_class": "none",
+            "tenant_scope": "single_user",
+            "public_visibility": "none",
+            "estimated_blast_radius": "single_resource",
+            "estimated_financial_impact": "none"
+          },
+          "correlation_id": "digest-correlation-0001",
+          "execution_nonce": "digest-nonce-000000000001",
+          "semantic_details": {
+            "value": 1
+          }
+        },
+        "mutations": {
+          "semantic_details": {
+            "value": 1.0
+          }
+        }
+      },
+      "expected": {
+        "first_status": "PASS",
+        "second_status": "PASS",
+        "digest_equal": true
+      },
+      "normative_fields": [
+        "/first_status",
+        "/second_status",
+        "/digest_equal"
+      ]
+    },
+    {
+      "id": "action-digest-fraction-distinguishes-string",
+      "description": "action-digest-fraction-distinguishes-string",
+      "category": "digest",
+      "kind": "digest_relation",
+      "covers": [
+        "action_digest.semantic_details_binding"
+      ],
+      "input": {
+        "relation": "changes",
+        "base": {
+          "planned_operations": [
+            "code.modify"
+          ],
+          "actual_operations": [
+            "code.modify"
+          ],
+          "actual_action": "edit src/app.py",
+          "affected_resources": [
+            "src/app.py"
+          ],
+          "targets": [],
+          "environment": "local",
+          "exposure_facts": {
+            "data_classification": "public",
+            "credential_class": "none",
+            "tenant_scope": "single_user",
+            "public_visibility": "none",
+            "estimated_blast_radius": "single_resource",
+            "estimated_financial_impact": "none"
+          },
+          "correlation_id": "digest-correlation-0001",
+          "execution_nonce": "digest-nonce-000000000001",
+          "semantic_details": {
+            "value": 1.5
+          }
+        },
+        "mutations": {
+          "semantic_details": {
+            "value": "3ff8000000000000"
+          }
+        }
+      },
+      "expected": {
+        "first_status": "PASS",
+        "second_status": "PASS",
+        "digest_equal": false
+      },
+      "normative_fields": [
+        "/first_status",
+        "/second_status",
+        "/digest_equal"
+      ]
+    },
+    {
+      "id": "action-digest-fraction-deterministic",
+      "description": "action-digest-fraction-deterministic",
+      "category": "digest",
+      "kind": "digest_relation",
+      "covers": [
+        "action_digest.semantic_details_binding"
+      ],
+      "input": {
+        "relation": "stable",
+        "base": {
+          "planned_operations": [
+            "code.modify"
+          ],
+          "actual_operations": [
+            "code.modify"
+          ],
+          "actual_action": "edit src/app.py",
+          "affected_resources": [
+            "src/app.py"
+          ],
+          "targets": [],
+          "environment": "local",
+          "exposure_facts": {
+            "data_classification": "public",
+            "credential_class": "none",
+            "tenant_scope": "single_user",
+            "public_visibility": "none",
+            "estimated_blast_radius": "single_resource",
+            "estimated_financial_impact": "none"
+          },
+          "correlation_id": "digest-correlation-0001",
+          "execution_nonce": "digest-nonce-000000000001",
+          "semantic_details": {
+            "value": 1.5
+          }
+        },
+        "mutations": {
+          "semantic_details": {
+            "value": 1.5
+          }
+        }
+      },
+      "expected": {
+        "first_status": "PASS",
+        "second_status": "PASS",
+        "digest_equal": true
+      },
+      "normative_fields": [
+        "/first_status",
+        "/second_status",
+        "/digest_equal"
+      ]
+    },
+    {
+      "id": "action-digest-boolean-distinguishes-integer",
+      "description": "action-digest-boolean-distinguishes-integer",
+      "category": "digest",
+      "kind": "digest_relation",
+      "covers": [
+        "action_digest.semantic_details_binding"
+      ],
+      "input": {
+        "relation": "changes",
+        "base": {
+          "planned_operations": [
+            "code.modify"
+          ],
+          "actual_operations": [
+            "code.modify"
+          ],
+          "actual_action": "edit src/app.py",
+          "affected_resources": [
+            "src/app.py"
+          ],
+          "targets": [],
+          "environment": "local",
+          "exposure_facts": {
+            "data_classification": "public",
+            "credential_class": "none",
+            "tenant_scope": "single_user",
+            "public_visibility": "none",
+            "estimated_blast_radius": "single_resource",
+            "estimated_financial_impact": "none"
+          },
+          "correlation_id": "digest-correlation-0001",
+          "execution_nonce": "digest-nonce-000000000001",
+          "semantic_details": {
+            "value": true
+          }
+        },
+        "mutations": {
+          "semantic_details": {
+            "value": 1
+          }
+        }
+      },
+      "expected": {
+        "first_status": "PASS",
+        "second_status": "PASS",
+        "digest_equal": false
+      },
+      "normative_fields": [
+        "/first_status",
+        "/second_status",
+        "/digest_equal"
       ]
     }
   ]

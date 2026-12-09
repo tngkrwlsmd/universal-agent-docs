@@ -20,7 +20,7 @@
   ],
   "properties": {
     "schema_version": {
-      "const": 16
+      "const": 17
     },
     "project_name": {
       "const": "universal-agent-docs"
@@ -909,7 +909,7 @@
           "const": "REQUIRE_EXPLICIT_APPROVAL"
         },
         "action_digest_format": {
-          "const": "universal-agent-docs-action-digest-v3"
+          "const": "universal-agent-docs-action-digest-v4"
         },
         "runtime_forbidden_operations": {
           "const": [
@@ -992,6 +992,9 @@
                 "recoverability",
                 "recovery_revision"
               ],
+              "semantic_detail_required_types": {
+                "recovery_revision": "string"
+              },
               "semantic_detail_allowed_values": {
                 "recoverability": [
                   "git_tracked_clean"

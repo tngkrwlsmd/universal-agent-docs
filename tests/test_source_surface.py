@@ -20,6 +20,15 @@ class CanonicalSourceSurfaceTests(unittest.TestCase):
         }
         self.assertFalse(discovered - self.allowed, sorted(discovered - self.allowed))
 
+    def test_managed_source_modules_and_docs_are_in_manifest(self):
+        managed = {
+            path.relative_to(ROOT).as_posix()
+            for name, pattern in (("scripts", "*.py"), ("docs", "*.md"), ("conformance", "*.mjs"))
+            for path in (ROOT / name).rglob(pattern)
+            if "__pycache__" not in path.parts
+        }
+        self.assertFalse(managed - self.allowed, sorted(managed - self.allowed))
+
     def test_source_only_tooling_and_examples_are_in_manifest(self):
         expected = {
             "evaluation/README.md",

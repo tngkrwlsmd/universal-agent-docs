@@ -1,5 +1,5 @@
 {
-  "schema_version": 16,
+  "schema_version": 17,
   "project_name": "universal-agent-docs",
   "authority": {
     "root_router": "AGENTS.md",
@@ -1287,7 +1287,7 @@
     },
     "approval_assertion_schema": "APPROVAL_ASSERTION.schema.json",
     "approval_binding_required_for_gate": "REQUIRE_EXPLICIT_APPROVAL",
-    "action_digest_format": "universal-agent-docs-action-digest-v3",
+    "action_digest_format": "universal-agent-docs-action-digest-v4",
     "runtime_forbidden_operations": [
       "command.execute"
     ],
@@ -1353,6 +1353,9 @@
           "recoverability",
           "recovery_revision"
         ],
+        "semantic_detail_required_types": {
+          "recovery_revision": "string"
+        },
         "semantic_detail_allowed_values": {
           "recoverability": [
             "git_tracked_clean"

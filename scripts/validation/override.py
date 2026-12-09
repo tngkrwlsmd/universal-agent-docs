@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -10,47 +9,15 @@ try:
 except ImportError:  # pragma: no cover - exercised by CLI environments without deps
     jsonschema = None
 
-from .approval import _parse_timestamp
+from .approval import _parse_timestamp, _single_use_replay_state, _validate_action_binding
 from .contract import PROTECTED_OVERRIDE_MAX_TTL_SECONDS, Check, ROOT, load_json
 from .risk import _concrete_targets
 from .routing import operation_catalog
 
 def _override_replay_state(registry: Path, override_id: str, execution_nonce: str, action_digest: str, *, consume: bool) -> tuple[str, str | None]:
-    """Check/atomically consume a single-use protected override in a local SQLite registry.
+    return _single_use_replay_state(registry, override_id, execution_nonce, action_digest, consume=consume, kind="override")
 
-    This mirrors approval replay protection as a reference implementation. Production
-    runtimes may use another atomic store, but first-use/second-use semantics must match.
-    """
-    registry.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(registry), timeout=10, isolation_level=None)
-    try:
-        conn.execute("PRAGMA journal_mode=WAL")
-        conn.execute("CREATE TABLE IF NOT EXISTS override_consumption (override_id TEXT PRIMARY KEY, execution_nonce TEXT UNIQUE NOT NULL, action_digest TEXT NOT NULL, consumed_at TEXT NOT NULL)")
-        row = conn.execute("SELECT execution_nonce, action_digest FROM override_consumption WHERE override_id=? OR execution_nonce=?", (override_id, execution_nonce)).fetchone()
-        if row is not None:
-            return "REPLAY_DETECTED", "override_id or execution_nonce has already been consumed"
-        if not consume:
-            return "UNUSED", None
-        try:
-            conn.execute("BEGIN IMMEDIATE")
-            row = conn.execute("SELECT 1 FROM override_consumption WHERE override_id=? OR execution_nonce=?", (override_id, execution_nonce)).fetchone()
-            if row is not None:
-                conn.execute("ROLLBACK")
-                return "REPLAY_DETECTED", "override_id or execution_nonce has already been consumed"
-            conn.execute(
-                "INSERT INTO override_consumption(override_id, execution_nonce, action_digest, consumed_at) VALUES (?,?,?,?)",
-                (override_id, execution_nonce, action_digest, datetime.now(timezone.utc).isoformat()),
-            )
-            conn.execute("COMMIT")
-            return "CONSUMED", None
-        except sqlite3.IntegrityError:
-            try:
-                conn.execute("ROLLBACK")
-            except sqlite3.OperationalError:
-                pass
-            return "REPLAY_DETECTED", "override_id or execution_nonce has already been consumed"
-    finally:
-        conn.close()
+
 def validate_protected_override(
     path: Path,
     contract: dict,
@@ -116,29 +83,11 @@ def validate_protected_override(
     errors.extend(temporal_errors)
     temporal = "VALID" if issued is not None and expires is not None and not temporal_errors else "INVALID"
 
-    binding = "NOT_CHECKED"
-    binding_errors: list[str] = []
-    if boundary is not None:
-        binding = "VALID"
-        if boundary.get("status") != "PASS":
-            binding_errors.append("cannot bind override to an invalid execution boundary")
-        if data["action_digest"] != boundary.get("action_digest"):
-            binding_errors.append("override action_digest does not match the imminent action")
-        if data["correlation_id"] != boundary.get("correlation_id"):
-            binding_errors.append("override correlation_id does not match the imminent action")
-        if data["execution_nonce"] != boundary.get("execution_nonce"):
-            binding_errors.append("override execution_nonce does not match the imminent action")
-        if set(data["operations"]) != set(boundary.get("actual_operations", [])):
-            binding_errors.append("override operations do not exactly match runtime actual_operations")
-        if set(data["targets"]) != set(boundary.get("targets", [])):
-            binding_errors.append("override targets do not exactly match runtime targets")
-        if data["environment"] != boundary.get("environment"):
-            binding_errors.append("override environment does not match the imminent action")
-        if boundary.get("action_gate") != rules.get("binding_required_for_gate", "PROHIBITED_WITHOUT_OVERRIDE"):
-            warnings.append(f"protected override object was supplied for action_gate={boundary.get('action_gate')!r}")
-        if binding_errors:
-            binding = "INVALID"
-            errors.extend(binding_errors)
+    binding, binding_errors, binding_warnings = _validate_action_binding(
+        data, boundary, kind="override", required_gate=rules.get("binding_required_for_gate", "PROHIBITED_WITHOUT_OVERRIDE"), consume=consume
+    )
+    errors.extend(binding_errors)
+    warnings.extend(binding_warnings)
 
     replay_protection = "UNVERIFIED"
     if consume and replay_registry is None:

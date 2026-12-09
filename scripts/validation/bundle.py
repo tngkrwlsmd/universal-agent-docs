@@ -132,9 +132,10 @@ def render_generated_policy_reference(contract: dict) -> str:
     for rule in semantic_rules:
         operations = ", ".join(f"`{op}`" for op in rule.get("operations", []))
         details = ", ".join(f"`{key}`" for key in rule.get("required_semantic_details", [])) or "none"
+        types = ", ".join(f"`{key}`: `{value}`" for key, value in rule.get("semantic_detail_required_types", {}).items()) or "none"
         environments = ", ".join(f"`{env}`" for env in rule.get("allowed_environments", [])) or "any"
         lines.append(
-            f"- `{rule.get('id', '')}`: operations {operations}; required details {details}; allowed environments {environments}"
+            f"- `{rule.get('id', '')}`: operations {operations}; required details {details}; required types {types}; allowed environments {environments}"
         )
 
     lines.extend([
@@ -176,7 +177,7 @@ def render_generated_policy_reference(contract: dict) -> str:
 def compile_python_sources(root: Path) -> list[Check]:
     checks: list[Check] = []
     failures: list[str] = []
-    for source in sorted(root.rglob("*.py")):
+    for source in managed_bundle_paths(root, {".py"}):
         try:
             compile(source.read_text(encoding="utf-8"), str(source), "exec")
         except Exception as exc:
@@ -612,13 +613,12 @@ def bundle_checks(root: Path = ROOT) -> list[Check]:
     stale_name_re = re.compile(r"universal-agent-docs-(?:(?:v?\d)|final|new|refactored|clean)(?:[\w.-]*)", re.I)
     stale_hits = []
     if root.exists():
-        for p in root.rglob("*"):
-            if p.is_file() and p.suffix.lower() in {".md", ".json", ".py", ".txt"}:
-                try:
-                    text = p.read_text(encoding="utf-8")
-                except UnicodeDecodeError:
-                    continue
-                if stale_name_re.search(text):
-                    stale_hits.append(str(p.relative_to(root)))
+        for p in managed_bundle_paths(root, {".md", ".json", ".py", ".txt"}):
+            try:
+                text = p.read_text(encoding="utf-8")
+            except UnicodeDecodeError:
+                continue
+            if stale_name_re.search(text):
+                stale_hits.append(str(p.relative_to(root)))
     checks.append(Check("canonical_name_no_suffix", "PASS" if not stale_hits else "FAIL", ", ".join(stale_hits)))
     return checks

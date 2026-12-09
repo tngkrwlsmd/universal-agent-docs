@@ -314,7 +314,7 @@ Profile C라고 주장하는 intercepted surface에서는 다음을 통과시키
 
 ## Task-scoped policy context and operation extensions
 
-긴 정책 문서를 매 작업에 그대로 주입하는 대신 `--compiled-policy`를 사용하면 canonical source의 always-on invariant, operation summary와 관련 primary-owner prose만 deterministic하게 조합한다. completion-report subsection은 task context에서 제외되며 machine output은 extension의 logical namespace/digest를 사용하므로 동일 semantics가 filesystem 절대경로에 따라 바뀌지 않는다.
+긴 정책 문서를 매 작업에 그대로 주입하는 대신 `--compiled-policy`를 사용하면 canonical source의 always-on invariant, operation summary와 관련 primary-owner prose만 deterministic하게 조합한다. completion-report subsection과 명시적으로 표시한 참고 bullet 중 현재 선택하지 않은 세부 시나리오·장기 체크포인트 참고 항목은 task context에서 제외하되 관련 위험·장기 작업·보고 형식이 필요하면 해당 원문(`--policy testing`, `--policy git`, `--policy execution`)을 반드시 확인한다. 독립적으로 신뢰하는 이전 검증된 core manifest가 있으면 `--verified-query --trusted-manifest <manifest> --compiled-policy --operation code.modify`로 core 해시를 재검증하며 조회할 수 있다. 이 경로는 full bundle validation을 NOT_RUN으로 기록하며 실행·승인·배포 검증에 사용할 수 없다. 기본 CLI 검증은 전체 bundle 검사를 유지한다. machine output은 extension의 logical namespace/digest를 사용하므로 동일 semantics가 filesystem 절대경로에 따라 바뀌지 않는다.
 
 조직별 extension은 `OPERATION_EXTENSION.schema.json`, adapter capability는 `ADAPTER_CAPABILITIES.schema.json`을 따른다. Extension의 `supported_adapters`는 allowlist이고, 실제 runtime support는 별도 capability declaration이 exact operation을 포함해야 한다. 두 조건 중 하나라도 없으면 fail-closed한다.
 

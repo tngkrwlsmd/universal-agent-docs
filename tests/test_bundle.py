@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import sys
 import shutil
 import tempfile
 import unittest
@@ -11,6 +12,40 @@ from unittest.mock import patch
 from tests.policy_test_support import ROOT, mod
 
 class BundleTests(unittest.TestCase):
+    def test_bundle_scan_ignores_unmanaged_environment_but_checks_managed_files(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td) / "bundle"
+            shutil.copytree(ROOT, root, ignore=shutil.ignore_patterns(".git", "__pycache__", ".venv", "dist"))
+            dependency = root / ".venv" / "lib"
+            dependency.mkdir(parents=True)
+            (dependency / "legacy.py").write_text('print "legacy"\n', encoding="utf-8")
+            (dependency / "README.md").write_text("[missing](absent.md)", encoding="utf-8")
+            self.assertFalse([c for c in mod.bundle_checks(root) if c.status != "PASS"])
+            (root / "scripts" / "validation" / "risk.py").write_text("invalid python syntax", encoding="utf-8")
+            failures = [c for c in mod.bundle_checks(root) if c.status != "PASS"]
+            self.assertIn("python_compile", [c.name for c in failures])
+
+    def test_verified_query_requires_independent_manifest_and_never_claims_bundle_pass(self):
+        import subprocess
+        with tempfile.TemporaryDirectory() as td:
+            manifest = Path(td) / "trust.json"
+            mod.write_trust_manifest(manifest, ROOT)
+            args = [sys.executable, str(ROOT / "scripts" / "validate.py"), "--verified-query",
+                    "--compiled-policy", "--operation", "code.modify", "--trusted-manifest", str(manifest), "--json"]
+            result = subprocess.run(args, capture_output=True, text=True)
+            self.assertEqual(0, result.returncode, result.stderr)
+            data = json.loads(result.stdout)
+            self.assertEqual("NOT_RUN", data["bundle"]["status"])
+            self.assertEqual("PASS", data["integrity"]["status"])
+            self.assertEqual("PASS", data["compiled_policy"]["status"])
+            rejected = subprocess.run(args + ["--consume-approval"], capture_output=True, text=True)
+            self.assertNotEqual(0, rejected.returncode)
+            changed = json.loads(manifest.read_text(encoding="utf-8"))
+            changed["files"]["POLICIES.md"] = "0" * 64
+            manifest.write_text(json.dumps(changed), encoding="utf-8")
+            rejected = subprocess.run(args, capture_output=True, text=True)
+            self.assertNotEqual(0, rejected.returncode)
+
     def test_bundle_checks_pass(self):
         checks = mod.bundle_checks(ROOT)
         failures = [c for c in checks if c.status != "PASS"]
@@ -74,7 +109,7 @@ class BundleTests(unittest.TestCase):
         self.assertIn("group: ci-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}", workflow)
         self.assertIn("cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}", workflow)
         self.assertIn("name: required-ci", workflow)
-        self.assertIn("needs: [classify, quick, validate]", workflow)
+        self.assertIn("needs: [classify, quick, validate, compatibility]", workflow)
         self.assertIn("name: Fast branch checks (Python 3.15)", workflow)
         self.assertIn("name: required-ci", workflow)
         self.assertIn("CLASSIFY_RESULT:", workflow)
@@ -85,7 +120,8 @@ class BundleTests(unittest.TestCase):
         self.assertIn("if [[ \"$GITHUB_REF\" == refs/heads/main ]]", workflow)
         self.assertIn("if: ${{ github.ref == 'refs/heads/main' }}", workflow)
         self.assertEqual(2, workflow.count('python-version: "3.15"'))
-        self.assertNotIn('python-version: "3.10"', workflow)
+        self.assertIn('python-version: "3.10"', workflow)
+        self.assertIn('test "$COMPATIBILITY_RESULT" = "success"', workflow)
         self.assertNotIn('python-version: "3.14"', workflow)
         # Branch changes affecting implementation cannot skip the full Linux checks.
         self.assertIn("level=code", workflow)

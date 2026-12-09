@@ -82,12 +82,9 @@ jobs:
       - name: Validate and test
         run: |
           python scripts/generate_policy_reference.py --check
-          python scripts/validate.py
           python -m unittest discover -s tests -v
-          python scripts/conformance.py
           python scripts/conformance.py --coverage
           node conformance/reference-javascript/runner.mjs
-          python scripts/evaluate.py --fail-on-mismatch
 
       - name: Build canonical source and consumer artifacts
         run: |
