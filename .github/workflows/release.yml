@@ -94,19 +94,13 @@ jobs:
           python-version: "3.15"
           cache: pip
 
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
-        with:
-          node-version: "24"
-
-      - name: Install validation dependency
+      - name: Install hash-locked packaging dependency
         run: python -m pip install --require-hashes --requirement requirements.lock
 
-      - name: Validate and test
-        run: |
-          python scripts/generate_policy_reference.py --check
-          python -m unittest discover -s tests -v
-          python scripts/conformance.py --coverage
-          node conformance/reference-javascript/runner.mjs
+      # Exact main required-ci already ran Python/JS regressions on this commit.
+      # Rebuild and validate the release artifact itself, not the identical test suite.
+      - name: Check generated policy reference for packaging
+        run: python scripts/generate_policy_reference.py --check
 
       - name: Build canonical source and consumer artifacts
         run: |

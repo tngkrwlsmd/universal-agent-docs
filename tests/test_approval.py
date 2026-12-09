@@ -157,3 +157,14 @@ class ApprovalAssertionTests(unittest.TestCase):
         self.assertEqual("CONSUMED", first["replay_protection"], first)
         self.assertEqual("INVALID", second["object_validity"], second)
         self.assertEqual("REPLAY_DETECTED", second["replay_protection"], second)
+
+
+class ReplayLedgerFailureTests(unittest.TestCase):
+    def test_invalid_ledger_returns_structured_failure_for_read_and_consume(self):
+        from scripts.validation.approval import _approval_replay_state
+        with tempfile.TemporaryDirectory() as td:
+            ledger = Path(td) / "bad.sqlite"
+            ledger.write_text("not a database", encoding="utf-8")
+            for consume in (False, True):
+                self.assertEqual("INVALID", _approval_replay_state(
+                    ledger, "id", "nonce", "hash", consume=consume)[0])

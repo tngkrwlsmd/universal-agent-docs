@@ -219,9 +219,9 @@ canonical operation ID는 adapter/runtime 소비자에게 공개되는 안정 AP
 
 Consumer의 canonical project facts 문서(`.agent-policy/PROJECT.md` 또는 `--project-file`로 지정한 문서)가 비어 있거나 stale하면 추측으로 `Confirmed`를 채우지 않는다. manifest/lockfile, build scripts, CI, container, migration/infrastructure, application entrypoint, tests, 공식 프로젝트 문서에서 근거를 수집한다. `scripts/validate.py --bootstrap-project <repo>`는 이 탐색을 보조해 별도 `PROJECT.inferred.md` 후보를 만들 수 있지만 자동 발견 fact는 모두 `Inferred`로 남고 기존 `PROJECT.md`를 기본적으로 덮어쓰지 않는다.
 
-프로젝트 fact는 `Confirmed / Inferred / Unknown / N/A`를 구분한다. 사람이 `Confirmed`라고 쓴 사실과 validator가 source evidence를 확인한 사실을 같은 것으로 취급하지 않는다. `reviewed_revision`과 `reviewed_at`을 함께 유지하며, 오래된 review timestamp는 구조가 맞더라도 freshness warning의 근거로 취급한다. facts가 의존하는 경로를 `reviewed_paths`에 명시한 경우에는 HEAD가 바뀌어도 그 경로들이 reviewed revision 이후 변하지 않았는지 확인해 무관한 commit 때문에 readiness가 불필요하게 깨지는 것을 줄일 수 있다. malformed project-facts 구조는 추측으로 보정하지 않고 명시적 validation failure로 표면화한다.
+프로젝트 fact는 `Confirmed / Inferred / Unknown / N/A`를 구분한다. 사람이 `Confirmed`라고 쓴 사실과 validator가 source evidence를 확인한 사실을 같은 것으로 취급하지 않는다. `reviewed_revision`과 `reviewed_at`을 함께 유지하며, 오래된 review timestamp는 구조가 맞더라도 freshness warning의 근거로 취급한다. facts가 의존하는 경로를 `reviewed_paths`에 명시한 경우에는 HEAD가 바뀌어도 그 경로들이 reviewed revision 이후 변하지 않았는지 확인해 무관한 commit 때문에 readiness가 불필요하게 깨지는 것을 줄일 수 있다. malformed project-facts 구조는 추측으로 보정하지 않고 명시적 validation failure로 표면화한다. 검토 revision에 존재한 경로만 인정한다.
 
-자동 source-evidence `PASS`는 fact와 evidence의 **연결 자체**를 검증한 경우에만 사용한다. 경로 fact는 `path:` evidence가 documented value와 같은 실제 경로를 가리켜야 하고, command fact는 `command-source:<path>::<literal>`, runtime/target 값은 `value-source:<path>::<literal>`처럼 source에 존재하는 literal과 documented value가 일치해야 한다. `command-source:`는 comment-only occurrence를 evidence로 인정하지 않고, 알려진 structured source는 가능한 범위에서 구조를 확인한다. 이것은 command가 실제 실행에 성공했다는 뜻이 아니며 Execution-verified evidence와 분리한다.
+자동 source-evidence `PASS`는 fact와 evidence의 **연결 자체**를 검증한 경우에만 사용한다. `path:`는 실제 경로, `command-source:<path>::<literal>`과 `value-source:<path>::<literal>`은 documented value와 일치해야 한다. 자동 근거는 프로젝트 내부 실제 경로만 읽으며 command는 지원 형식의 정확한 실행 위치에서 확인한다(주석·단순 출력 제외). 그 외는 수동 근거다. 명령 실행 성공(Execution-verified)과 구분한다.
 
 ---
 

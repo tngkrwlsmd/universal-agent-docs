@@ -49,34 +49,37 @@ def _single_use_replay_state(registry: Path, identity: str, execution_nonce: str
                 conn.close()
         except sqlite3.Error:
             return "INVALID", "replay ledger is unavailable or invalid"
-    registry.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(registry), timeout=10, isolation_level=None)
     try:
-        conn.execute("PRAGMA journal_mode=WAL")
-        conn.execute(f"CREATE TABLE IF NOT EXISTS {table} ({id_column} TEXT PRIMARY KEY, execution_nonce TEXT UNIQUE NOT NULL, action_digest TEXT NOT NULL, consumed_at TEXT NOT NULL)")
-        row = conn.execute(f"SELECT execution_nonce, action_digest FROM {table} WHERE {id_column}=? OR execution_nonce=?", (identity, execution_nonce)).fetchone()
-        if row is not None:
-            return "REPLAY_DETECTED", f"{id_column} or execution_nonce has already been consumed"
+        registry.parent.mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(str(registry), timeout=10, isolation_level=None)
         try:
-            conn.execute("BEGIN IMMEDIATE")
-            row = conn.execute(f"SELECT 1 FROM {table} WHERE {id_column}=? OR execution_nonce=?", (identity, execution_nonce)).fetchone()
+            conn.execute("PRAGMA journal_mode=WAL")
+            conn.execute(f"CREATE TABLE IF NOT EXISTS {table} ({id_column} TEXT PRIMARY KEY, execution_nonce TEXT UNIQUE NOT NULL, action_digest TEXT NOT NULL, consumed_at TEXT NOT NULL)")
+            row = conn.execute(f"SELECT execution_nonce, action_digest FROM {table} WHERE {id_column}=? OR execution_nonce=?", (identity, execution_nonce)).fetchone()
             if row is not None:
-                conn.execute("ROLLBACK")
                 return "REPLAY_DETECTED", f"{id_column} or execution_nonce has already been consumed"
-            conn.execute(
-                f"INSERT INTO {table}({id_column}, execution_nonce, action_digest, consumed_at) VALUES (?,?,?,?)",
-                (identity, execution_nonce, action_digest, datetime.now(timezone.utc).isoformat()),
-            )
-            conn.execute("COMMIT")
-            return "CONSUMED", None
-        except sqlite3.IntegrityError:
             try:
-                conn.execute("ROLLBACK")
-            except sqlite3.OperationalError:
-                pass
-            return "REPLAY_DETECTED", f"{id_column} or execution_nonce has already been consumed"
-    finally:
-        conn.close()
+                conn.execute("BEGIN IMMEDIATE")
+                row = conn.execute(f"SELECT 1 FROM {table} WHERE {id_column}=? OR execution_nonce=?", (identity, execution_nonce)).fetchone()
+                if row is not None:
+                    conn.execute("ROLLBACK")
+                    return "REPLAY_DETECTED", f"{id_column} or execution_nonce has already been consumed"
+                conn.execute(
+                    f"INSERT INTO {table}({id_column}, execution_nonce, action_digest, consumed_at) VALUES (?,?,?,?)",
+                    (identity, execution_nonce, action_digest, datetime.now(timezone.utc).isoformat()),
+                )
+                conn.execute("COMMIT")
+                return "CONSUMED", None
+            except sqlite3.IntegrityError:
+                try:
+                    conn.execute("ROLLBACK")
+                except sqlite3.OperationalError:
+                    pass
+                return "REPLAY_DETECTED", f"{id_column} or execution_nonce has already been consumed"
+        finally:
+            conn.close()
+    except (sqlite3.Error, OSError):
+        return "INVALID", "replay ledger is unavailable or invalid"
 
 
 def _approval_replay_state(registry: Path, approval_id: str, execution_nonce: str, action_digest: str, *, consume: bool) -> tuple[str, str | None]:

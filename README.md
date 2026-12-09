@@ -188,7 +188,7 @@ CI는 `policy/**` 개발 브랜치에서 Linux Python 3.15 회귀 검증을 실�
 
 Policy schema 17/action digest v4는 숫자 정규화 및 엄격한 JSON 입력을 적용한다. schema 16 consumer/adapter와 기존 v3 approval/override는 새 bundle 검증과 digest/nonce 재발급이 필요하다. 자세한 실행 의미는 [Execution policy](POLICIES.md#policy-execution)를 따른다.
 
-Release는 `.github/workflows/release.yml`의 SemVer tag flow를 사용하며 immutable Release와 provenance verification을 우회하지 않는다. Canonical source artifact 이름은 `universal-agent-docs.zip`, consumer artifact 이름은 `universal-agent-docs-consumer.zip`이다.
+Release는 `.github/workflows/release.yml`의 SemVer tag flow를 사용하며 immutable Release와 provenance verification을 우회하지 않는다. 동일 원본 커밋의 main 필수 CI 성공을 재사용하고, 릴리스 단계에서는 패키지 재생성·실제 파일 검증·해시·서명을 수행한다. Canonical source artifact 이름은 `universal-agent-docs.zip`, consumer artifact 이름은 `universal-agent-docs-consumer.zip`이다.
 
 ## 설계 불변조건
 

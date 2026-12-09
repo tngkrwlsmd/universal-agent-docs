@@ -530,3 +530,11 @@ class BundleTests(unittest.TestCase):
             "docs/agent/TASK_SIGNALS.json",
         ]:
             self.assertFalse((ROOT / rel).exists(), rel)
+
+
+class StrictUnicodeJsonTests(unittest.TestCase):
+    def test_unpaired_surrogates_rejected(self):
+        from scripts.validation.project_facts import strict_json
+        for raw in ('"\\ud800"', '{"\\udfff":1}'):
+            with self.assertRaises(ValueError):
+                strict_json(raw)

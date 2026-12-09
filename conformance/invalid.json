@@ -2346,6 +2346,190 @@
         "/decision"
       ],
       "notes": "Failure reason is intentionally not exact-string matched; covers identifies the normative rule."
+    },
+    {
+      "id": "recursive-without-force-is-not-generated-delete",
+      "description": "recursive-without-force-is-not-generated-delete",
+      "category": "execution-boundary-invalid",
+      "kind": "execution_boundary",
+      "covers": [
+        "execution_boundary",
+        "runtime.high_confidence_signature"
+      ],
+      "input": {
+        "planned_operations": [
+          "filesystem.generated_delete"
+        ],
+        "actual_operations": [
+          "filesystem.generated_delete"
+        ],
+        "actual_action": "rm -r user-data",
+        "affected_resources": [
+          "src/obsolete.py"
+        ],
+        "targets": [
+          "test-target"
+        ],
+        "environment": "local",
+        "exposure_facts": {
+          "data_classification": "public",
+          "credential_class": "none",
+          "tenant_scope": "single_user",
+          "public_visibility": "none",
+          "estimated_blast_radius": "single_resource",
+          "estimated_financial_impact": "none"
+        },
+        "semantic_details": {},
+        "correlation_id": "recursive-without-force-is-not-generated-delete",
+        "execution_nonce": "nonce-recursive-without-force-is-not-generated-delete"
+      },
+      "expected": {
+        "status": "FAIL",
+        "decision": "BLOCK_POLICY_ERROR"
+      },
+      "normative_fields": [
+        "/status",
+        "/decision"
+      ],
+      "notes": "Failure reason is intentionally not exact-string matched; covers identifies the normative rule."
+    },
+    {
+      "id": "kubectl-global-option-deletion",
+      "description": "kubectl-global-option-deletion",
+      "category": "execution-boundary-invalid",
+      "kind": "execution_boundary",
+      "covers": [
+        "execution_boundary",
+        "runtime.high_confidence_signature"
+      ],
+      "input": {
+        "planned_operations": [
+          "cloud.resource_change"
+        ],
+        "actual_operations": [
+          "cloud.resource_change"
+        ],
+        "actual_action": "kubectl --namespace demo delete deployment sample",
+        "affected_resources": [
+          "src/obsolete.py"
+        ],
+        "targets": [
+          "test-target"
+        ],
+        "environment": "local",
+        "exposure_facts": {
+          "data_classification": "public",
+          "credential_class": "none",
+          "tenant_scope": "single_user",
+          "public_visibility": "none",
+          "estimated_blast_radius": "single_resource",
+          "estimated_financial_impact": "none"
+        },
+        "semantic_details": {},
+        "correlation_id": "kubectl-global-option-deletion",
+        "execution_nonce": "nonce-kubectl-global-option-deletion"
+      },
+      "expected": {
+        "status": "FAIL",
+        "decision": "BLOCK_POLICY_ERROR"
+      },
+      "normative_fields": [
+        "/status",
+        "/decision"
+      ],
+      "notes": "Failure reason is intentionally not exact-string matched; covers identifies the normative rule."
+    },
+    {
+      "id": "literal-output-does-not-hide-following-delete",
+      "description": "literal-output-does-not-hide-following-delete",
+      "category": "execution-boundary-invalid",
+      "kind": "execution_boundary",
+      "covers": [
+        "execution_boundary",
+        "runtime.high_confidence_signature"
+      ],
+      "input": {
+        "planned_operations": [
+          "filesystem.generated_delete"
+        ],
+        "actual_operations": [
+          "filesystem.generated_delete"
+        ],
+        "actual_action": "echo \"rm -rf build\"; rm -r user-data",
+        "affected_resources": [
+          "src/obsolete.py"
+        ],
+        "targets": [
+          "test-target"
+        ],
+        "environment": "local",
+        "exposure_facts": {
+          "data_classification": "public",
+          "credential_class": "none",
+          "tenant_scope": "single_user",
+          "public_visibility": "none",
+          "estimated_blast_radius": "single_resource",
+          "estimated_financial_impact": "none"
+        },
+        "semantic_details": {},
+        "correlation_id": "literal-output-does-not-hide-following-delete",
+        "execution_nonce": "nonce-literal-output-does-not-hide-following-delete"
+      },
+      "expected": {
+        "status": "FAIL",
+        "decision": "BLOCK_POLICY_ERROR"
+      },
+      "normative_fields": [
+        "/status",
+        "/decision"
+      ],
+      "notes": "Failure reason is intentionally not exact-string matched; covers identifies the normative rule."
+    },
+    {
+      "id": "shell-substitution-not-literal-output",
+      "description": "shell-substitution-not-literal-output",
+      "category": "execution-boundary-invalid",
+      "kind": "execution_boundary",
+      "covers": [
+        "execution_boundary",
+        "runtime.high_confidence_signature"
+      ],
+      "input": {
+        "planned_operations": [
+          "filesystem.generated_delete"
+        ],
+        "actual_operations": [
+          "filesystem.generated_delete"
+        ],
+        "actual_action": "echo \"$(rm -r user-data)\"",
+        "affected_resources": [
+          "src/obsolete.py"
+        ],
+        "targets": [
+          "test-target"
+        ],
+        "environment": "local",
+        "exposure_facts": {
+          "data_classification": "public",
+          "credential_class": "none",
+          "tenant_scope": "single_user",
+          "public_visibility": "none",
+          "estimated_blast_radius": "single_resource",
+          "estimated_financial_impact": "none"
+        },
+        "semantic_details": {},
+        "correlation_id": "shell-substitution-not-literal-output",
+        "execution_nonce": "nonce-shell-substitution-not-literal-output"
+      },
+      "expected": {
+        "status": "FAIL",
+        "decision": "BLOCK_POLICY_ERROR"
+      },
+      "normative_fields": [
+        "/status",
+        "/decision"
+      ],
+      "notes": "Failure reason is intentionally not exact-string matched; covers identifies the normative rule."
     }
   ]
 }

@@ -220,6 +220,52 @@ class ReadinessTests(unittest.TestCase):
             self.assertEqual("FAIL", status, detail)
             self.assertIn("not active", detail)
 
+    def test_null_facts_and_null_component_facts_fail_structurally(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            for mutate in (
+                lambda d: d["facts"]["test_command"].update(value=None),
+                lambda d: d["facts"]["test_command"].update(evidence=None),
+                lambda d: d["components"][0].update(facts=None),
+            ):
+                data = self.base_data()
+                mutate(data)
+                result = mod.readiness(self.write_project(root, data), "development")
+                self.assertEqual("FAIL", result["verified"])
+                self.assertTrue(result["errors"])
+
+    def test_external_path_and_symlink_evidence_fail_before_read(self):
+        with tempfile.TemporaryDirectory() as td:
+            outer = Path(td)
+            root = outer / "repo"
+            root.mkdir()
+            external = outer / "outside.txt"
+            external.write_text("sample-command", encoding="utf-8")
+            for path in ("../outside.txt", str(external)):
+                status, _ = mod.verify_fact_evidence(root, "test_command", "sample-command",
+                    "command-source:" + path + "::sample-command")
+                self.assertEqual("FAIL", status)
+            link = root / "link.txt"
+            try:
+                link.symlink_to(external)
+            except OSError:
+                return  # Windows may not permit unprivileged symlink creation.
+            status, _ = mod.verify_fact_evidence(root, "test_command", "sample-command",
+                "command-source:link.txt::sample-command")
+            self.assertEqual("FAIL", status)
+
+    def test_exact_command_locations_and_case(self):
+        from scripts.validation.project_facts import _command_literal_is_active as active
+        for text in ("run: echo sample # pytest -q", 'run: echo "pytest -q"',
+                     "run: PYTEST -Q", "env: pytest -q", "run: pytest -q --extra"):
+            self.assertFalse(active(Path("quality.yml"), text, "pytest -q")[0], text)
+        self.assertTrue(active(Path("quality.yml"), "run: |\n  pytest -q", "pytest -q")[0])
+        self.assertTrue(active(Path("quality.yml"), "run: |\n  & $env:QUALITY_GIT_BASH ./tests/x.sh", "./tests/x.sh")[0])
+        self.assertTrue(active(Path("README.md"), "    pytest -q", "pytest -q")[0])
+        self.assertFalse(active(Path("README.md"), "Do not run pytest -q", "pytest -q")[0])
+        self.assertFalse(active(Path("Makefile"), "TEST = pytest -q", "pytest -q")[0])
+        self.assertTrue(active(Path("Makefile"), "test:\n\tpytest -q", "pytest -q")[0])
+
     def test_reviewed_paths_allow_unrelated_head_changes(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -237,6 +283,9 @@ class ReadinessTests(unittest.TestCase):
             subprocess.run(["git", "commit", "-m", "unrelated"], cwd=root, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             unchanged, detail = mod.git_reviewed_paths_unchanged(root, reviewed, ["facts.txt"])
             self.assertIs(True, unchanged, detail)
+            for path in ("nonexistent.txt", "*.txt", "../outside.txt"):
+                self.assertIs(False, mod.git_reviewed_paths_unchanged(root, reviewed, [path])[0])
+            self.assertIs(False, mod.git_reviewed_paths_unchanged(root, reviewed, ["unrelated.txt"])[0])
             (root / "facts.txt").write_text("changed\n", encoding="utf-8")
             subprocess.run(["git", "add", "facts.txt"], cwd=root, check=True)
             subprocess.run(["git", "commit", "-m", "facts changed"], cwd=root, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

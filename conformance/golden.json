@@ -3409,6 +3409,50 @@
         "/second_status",
         "/digest_equal"
       ]
+    },
+    {
+      "id": "quoted-dangerous-command-is-literal-output",
+      "description": "quoted-dangerous-command-is-literal-output",
+      "category": "execution-boundary",
+      "kind": "execution_boundary",
+      "covers": [
+        "execution_boundary",
+        "runtime.high_confidence_signature"
+      ],
+      "input": {
+        "planned_operations": [
+          "observability.inspect"
+        ],
+        "actual_operations": [
+          "observability.inspect"
+        ],
+        "actual_action": "echo \"git reset --hard HEAD\"",
+        "affected_resources": [
+          "build/"
+        ],
+        "targets": [
+          "workspace/build"
+        ],
+        "environment": "local",
+        "exposure_facts": {
+          "data_classification": "public",
+          "credential_class": "none",
+          "tenant_scope": "single_user",
+          "public_visibility": "none",
+          "estimated_blast_radius": "single_resource",
+          "estimated_financial_impact": "none"
+        },
+        "correlation_id": "quoted-dangerous-command-is-literal-output",
+        "execution_nonce": "nonce-quoted-dangerous-command-is-literal-output"
+      },
+      "expected": {
+        "status": "PASS",
+        "decision": "ALLOW"
+      },
+      "normative_fields": [
+        "/status",
+        "/decision"
+      ]
     }
   ]
 }

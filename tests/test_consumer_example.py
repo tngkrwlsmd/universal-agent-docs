@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import shutil
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -66,10 +67,12 @@ class ConsumerBasicExampleTests(unittest.TestCase):
             self.assertEqual("FAIL", mod.readiness(candidate, "development", project_root=repo)["documented"])
 
     def test_reviewed_after_example_reaches_documented_profile_b_without_execution_claim(self):
-        with tempfile.TemporaryDirectory(dir=ROOT) as td:
+        with tempfile.TemporaryDirectory() as td:
             repo = Path(td) / "consumer-basic"
             shutil.copytree(EXAMPLE / "after", repo)
             project = repo / "PROJECT.reviewed.md"
+            for args in (("init",), ("config", "user.name", "Policy test"), ("config", "user.email", "policy@example.invalid"), ("add", "."), ("commit", "-m", "Reviewed example")):
+                subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True)
             head = mod.git_head(repo)
             self.assertTrue(head)
             project.write_text(

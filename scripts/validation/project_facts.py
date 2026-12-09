@@ -27,7 +27,20 @@ def strict_json(raw):
         if not math.isfinite(result):
             reject(value)
         return result
-    return json.loads(raw, object_pairs_hook=unique, parse_constant=reject, parse_float=finite)
+    result = json.loads(raw, object_pairs_hook=unique, parse_constant=reject, parse_float=finite)
+    # Reject lone surrogate code points before hashing or UTF-8 serialization.
+    def check_text(value):
+        if isinstance(value, str):
+            value.encode("utf-8", errors="strict")
+        elif isinstance(value, dict):
+            for key, item in value.items():
+                check_text(key)
+                check_text(item)
+        elif isinstance(value, list):
+            for item in value:
+                check_text(item)
+    check_text(result)
+    return result
 
 def parse_facts_text(text):
     if text.count(PROJECT_START) != 1 or text.count(PROJECT_END) != 1:
@@ -65,11 +78,11 @@ def validate_project_facts_shape(data: object) -> list[str]:
             value = item.get("value")
             status = item.get("status")
             evidence = item.get("evidence")
-            if value is not None and not isinstance(value, str):
+            if not isinstance(value, str):
                 errors.append(f"facts.{key}.value must be a string")
             if not isinstance(status, str) or status not in PROJECT_FACT_STATUSES:
                 errors.append(f"facts.{key}.status must be one of {sorted(PROJECT_FACT_STATUSES)}")
-            if evidence is not None and not isinstance(evidence, str):
+            if not isinstance(evidence, str):
                 errors.append(f"facts.{key}.evidence must be a string")
 
     components = data.get("components")
@@ -85,7 +98,7 @@ def validate_project_facts_shape(data: object) -> list[str]:
                 if not isinstance(value, str):
                     errors.append(f"components[{idx}].{field} must be a string")
             component_facts = component.get("facts")
-            if component_facts is not None:
+            if "facts" in component:
                 if not isinstance(component_facts, dict):
                     errors.append(f"components[{idx}].facts must be an object")
                 else:
@@ -100,11 +113,11 @@ def validate_project_facts_shape(data: object) -> list[str]:
                         for field in ("value", "status", "evidence"):
                             if field not in item:
                                 errors.append(f"components[{idx}].facts.{key}.{field} is required")
-                        if item.get("value") is not None and not isinstance(item.get("value"), str):
+                        if not isinstance(item.get("value"), str):
                             errors.append(f"components[{idx}].facts.{key}.value must be a string")
                         if not isinstance(item.get("status"), str) or item.get("status") not in PROJECT_FACT_STATUSES:
                             errors.append(f"components[{idx}].facts.{key}.status must be one of {sorted(PROJECT_FACT_STATUSES)}")
-                        if item.get("evidence") is not None and not isinstance(item.get("evidence"), str):
+                        if not isinstance(item.get("evidence"), str):
                             errors.append(f"components[{idx}].facts.{key}.evidence must be a string")
 
     review = data.get("review")
@@ -144,13 +157,20 @@ def _normalized_value(value: str) -> str:
     return re.sub(r"\s+", " ", unicodedata.normalize("NFKC", value).strip()).casefold()
 
 
-def _command_literal_is_active(target: Path, content: str, literal: str) -> tuple[bool, str]:
-    """Best-effort source-aware command check.
+def _normalized_command(value: str) -> str:
+    # Commands are case-sensitive; whitespace inside a quoted argument is significant.
+    return value.strip()
 
-    It deliberately does not claim that a command will execute successfully. The goal
-    is narrower: avoid treating a comment-only occurrence as command-source evidence.
+
+def _command_literal_is_active(target: Path, content: str, literal: str) -> tuple[bool, str]:
+    """Recognize exact documented/active command lines in supported source formats.
+
+    This is not a shell interpreter. Ambiguous or unsupported forms require manual
+    evidence; matching a command does not establish successful execution.
     """
-    wanted = _normalized_value(literal)
+    wanted = _normalized_command(literal)
+    if not wanted or "\n" in wanted or "\r" in wanted:
+        return False, "command evidence requires one nonempty command line"
     name = target.name.casefold()
     if name == "package.json":
         try:
@@ -160,25 +180,60 @@ def _command_literal_is_active(target: Path, content: str, literal: str) -> tupl
         scripts = doc.get("scripts") if isinstance(doc, dict) else None
         if not isinstance(scripts, dict):
             return False, "package.json has no scripts object"
-        values = [value for value in scripts.values() if isinstance(value, str)]
-        if any(wanted == _normalized_value(value) for value in values):
-            return True, "matched package.json scripts value"
-        return False, "literal was not an exact package.json scripts value"
+        return (True, "matched package.json scripts value") if any(
+            isinstance(v, str) and wanted == _normalized_command(v) for v in scripts.values()
+        ) else (False, "literal was not an exact package.json scripts value")
+
+    def matches(line: str) -> bool:
+        line = line.strip()
+        if line.startswith(("#", "//", ";")):
+            return False
+        # A PowerShell call operator invoking a configured shell/interpreter
+        # can provide the exact script argument as the documented command.
+        wrapper = re.fullmatch(r"&\s+\$env:[A-Za-z0-9_]*(?:BASH|PYTHON|NODE|PWSH|POWERSHELL)\s+(.+)", line, re.I)
+        candidate = wrapper.group(1) if wrapper else line
+        return candidate == wanted or re.fullmatch(re.escape(wanted) + r"\s+#.*", candidate) is not None
 
     lines = re.sub(r"<!--.*?(?:-->|$)", "", content, flags=re.DOTALL).splitlines()
-    active_lines: list[str] = []
-    for line in lines:
-        stripped = line.strip()
-        if not stripped:
-            continue
-        if stripped.startswith(("#", "//", ";", "<!--")):
-            continue
-        active_lines.append(line)
-    for line in active_lines:
-        if wanted in _normalized_value(line):
-            if name in {"makefile", "gnumakefile"} or name.endswith(".mk"):
-                return True, "matched non-comment Makefile line"
-            return True, "matched non-comment source line"
-    return False, "literal appears only in comments or is absent"
-
-
+    candidates: list[str] = []
+    if name in {"makefile", "gnumakefile"} or name.endswith(".mk"):
+        # Tab-prefixed Make recipes; do not accept targets or variable definitions.
+        candidates = [line[1:].lstrip("@+-") for line in lines if line.startswith("\t")]
+    elif target.suffix.casefold() in {".yml", ".yaml"}:
+        run_indent = None
+        for line in lines:
+            if not line.strip() or line.lstrip().startswith("#"):
+                continue
+            indent = len(line) - len(line.lstrip())
+            if run_indent is not None:
+                if indent > run_indent:
+                    candidates.append(line)
+                    continue
+                run_indent = None
+            match = re.fullmatch(r"\s*(?:-\s+)?run:\s*(.*)", line)
+            if match:
+                body = match.group(1).strip()
+                if re.fullmatch(r"\|[+-]?", body):
+                    run_indent = indent
+                elif body and not body.startswith((">", "#")):
+                    candidates.append(body)
+    elif target.suffix.casefold() in {".md", ".markdown"}:
+        fenced = False
+        fence_char = ""
+        for line in lines:
+            marker = re.match(r"^\s{0,3}(`{3,}|~{3,})", line)
+            if marker:
+                if not fenced:
+                    fenced, fence_char = True, marker.group(1)[0]
+                elif marker.group(1)[0] == fence_char:
+                    fenced = False
+                continue
+            if fenced or line.startswith(("    ", "\t")):
+                candidates.append(line)
+            elif re.fullmatch(r"`[^`]+`", line.strip()):
+                candidates.append(line.strip()[1:-1])
+    elif target.suffix.casefold() in {".sh", ".ps1", ".bat", ".cmd", ".txt"}:
+        candidates = lines
+    if any(matches(line) for line in candidates):
+        return True, "matched exact command in supported source position"
+    return False, "literal is absent from a supported command position; manual evidence required"

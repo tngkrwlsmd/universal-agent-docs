@@ -6,7 +6,7 @@ import subprocess
 import unicodedata
 from dataclasses import asdict
 from datetime import datetime, timezone
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Iterable
 
 from .contract import (
@@ -23,7 +23,7 @@ from .contract import (
 )
 
 from .project_facts import (parse_facts_text, validate_project_facts_shape, _reviewed_at_timestamp,
-                            _command_literal_is_active, _normalized_value)
+                            _command_literal_is_active, _normalized_value, _normalized_command)
 
 def extract_policy_sections(
     contract: dict,
@@ -71,8 +71,12 @@ def parse_project_facts(path: Path = PROJECT_PATH) -> dict:
 
 
 def path_from_value(project_root: Path, value: str) -> Path:
+    root = project_root.resolve()
     p = Path(value).expanduser()
-    return p if p.is_absolute() else (project_root / p)
+    target = (p if p.is_absolute() else root / p).resolve()
+    if not target.is_relative_to(root):
+        raise ValueError("automatic evidence path is outside project root")
+    return target
 
 
 def git_head(project_root: Path) -> str | None:
@@ -94,16 +98,31 @@ def git_reviewed_paths_unchanged(project_root: Path, reviewed_revision: str, pat
     path_list = [str(x).strip() for x in paths if str(x).strip()]
     if not path_list:
         return None, "no reviewed_paths configured"
+    if any(PurePosixPath(p).is_absolute() or ".." in PurePosixPath(p).parts
+           or p != PurePosixPath(p).as_posix() or any(c in p for c in "*?[]:\\")
+           for p in path_list):
+        return False, "reviewed_paths must be literal repository-relative paths"
     try:
+        cmd = ["git", "-C", str(project_root)]
+        resolved = subprocess.run([*cmd, "rev-parse", "--verify", "--end-of-options", reviewed_revision + "^{commit}"],
+                                  capture_output=True, text=True, timeout=5, check=False)
+        revision = resolved.stdout.strip()
+        if resolved.returncode or not re.fullmatch(r"[0-9a-f]{40,64}", revision):
+            return None, "reviewed revision is unavailable"
+        # Exact tree paths, not glob/pathspec matches; verify the historical snapshot.
+        for path in path_list:
+            if path == ".":
+                continue
+            exists = subprocess.run([*cmd, "cat-file", "-t", revision + ":" + path],
+                                    capture_output=True, text=True, timeout=5, check=False)
+            if exists.returncode or exists.stdout.strip() not in {"blob", "tree"}:
+                return False, "reviewed path did not exist at the reviewed revision"
         proc = subprocess.run(
-            ["git", "-C", str(project_root), "diff", "--quiet", reviewed_revision, "HEAD", "--", *path_list],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.PIPE,
-            text=True,
-            timeout=10,
+            [*cmd, "--literal-pathspecs", "diff", "--quiet", revision, "HEAD", "--", *path_list],
+            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, timeout=10,
         )
     except Exception as exc:
-        return None, f"git diff failed: {exc}"
+        return None, f"git review comparison failed: {exc}"
     if proc.returncode == 0:
         return True, "reviewed paths are unchanged since documented revision"
     if proc.returncode == 1:
@@ -115,13 +134,21 @@ def _read_text_evidence(project_root: Path, payload: str, kind: str) -> tuple[st
     if "::" not in payload:
         return "FAIL", f"{kind} evidence must be {kind}:<path>::<literal>", None
     file_part, literal = payload.split("::", 1)
-    target = path_from_value(project_root, file_part.strip())
-    if not target.is_file():
-        return "FAIL", f"missing evidence file: {target}", None
     try:
-        content = target.read_text(encoding="utf-8")
+        target = path_from_value(project_root, file_part.strip())
+        if not target.is_file():
+            return "FAIL", f"missing evidence file: {target}", None
+        if target.stat().st_size > 5_000_000:
+            return "MANUAL", "evidence file exceeds automatic read limit", None
+        with target.open("rb") as handle:
+            raw = handle.read(5_000_001)
+        if len(raw) > 5_000_000:
+            return "MANUAL", "evidence file exceeds automatic read limit", None
+        content = raw.decode("utf-8")
     except UnicodeDecodeError:
         return "MANUAL", f"binary/non-UTF8 evidence file: {target}", None
+    except (ValueError, OSError, RuntimeError):
+        return "FAIL", "evidence path is outside project root or unavailable", None
     if kind == "command-source":
         active, active_detail = _command_literal_is_active(target, content, literal)
         if not active:
@@ -140,8 +167,11 @@ def verify_evidence(project_root: Path, evidence: str) -> tuple[str, str]:
     if evidence.startswith("manual:"):
         return ("MANUAL", evidence[7:].strip()) if evidence[7:].strip() else ("FAIL", "manual evidence is empty")
     if evidence.startswith("path:"):
-        target = path_from_value(project_root, evidence[5:].strip())
-        return ("PASS", str(target)) if target.exists() else ("FAIL", f"missing path: {target}")
+        try:
+            target = path_from_value(project_root, evidence[5:].strip())
+            return ("PASS", str(target)) if target.exists() else ("FAIL", f"missing path: {target}")
+        except (ValueError, OSError, RuntimeError):
+            return "FAIL", "evidence path is outside project root or unavailable"
     for kind in ("contains", "command-source", "value-source"):
         prefix = kind + ":"
         if evidence.startswith(prefix):
@@ -168,8 +198,11 @@ def verify_fact_evidence(project_root: Path, key: str, value: str, evidence: str
     if key in {"repository_root", "primary_source"}:
         if not evidence.startswith("path:"):
             return "FAIL", f"{key} requires path:<path> evidence for automatic verification"
-        value_path = path_from_value(project_root, value)
-        evidence_path = path_from_value(project_root, evidence[5:].strip())
+        try:
+            value_path = path_from_value(project_root, value)
+            evidence_path = path_from_value(project_root, evidence[5:].strip())
+        except (ValueError, OSError, RuntimeError):
+            return "FAIL", "fact/evidence path is outside project root or unavailable"
         if not evidence_path.exists():
             return "FAIL", f"missing evidence path: {evidence_path}"
         if not value_path.exists():
@@ -185,7 +218,7 @@ def verify_fact_evidence(project_root: Path, key: str, value: str, evidence: str
         status, detail, literal = _read_text_evidence(project_root, evidence[len(prefix):], "command-source")
         if status != "PASS":
             return status, detail
-        if _normalized_value(literal or "") != _normalized_value(value):
+        if _normalized_command(literal or "") != _normalized_command(value):
             return "FAIL", f"command-source literal does not equal documented {key} value"
         return "PASS", detail
 
@@ -257,7 +290,11 @@ def readiness(
         component_failures = []
         for idx, component in enumerate(components):
             component_path = component["path"].strip()
-            if not component_path or not path_from_value(project_root, component_path).exists():
+            try:
+                valid_component = bool(component_path) and path_from_value(project_root, component_path).exists()
+            except (ValueError, OSError, RuntimeError):
+                valid_component = False
+            if not valid_component:
                 component_failures.append(component_path or "<missing path>")
             for key, item in component.get("facts", {}).items():
                 value = item["value"].strip()
@@ -290,7 +327,7 @@ def readiness(
         head = git_head(project_root)
         if head is None:
             verified.append(Check("reviewed_revision", "MANUAL", "project root is not a Git repository or Git is unavailable"))
-        elif reviewed == head:
+        elif reviewed == head and not reviewed_paths:
             verified.append(Check("reviewed_revision", "PASS", f"documented revision equals HEAD={head}"))
         elif reviewed_paths:
             unchanged, detail = git_reviewed_paths_unchanged(project_root, reviewed, reviewed_paths)
@@ -419,6 +456,12 @@ def bootstrap_project(repo_root: Path, output: Path | None = None, force: bool =
     if output.exists() and not force:
         raise FileExistsError(f"refusing to overwrite existing bootstrap output: {output}; use --bootstrap-force")
 
+    def inside(rel):
+        try:
+            return path_from_value(repo_root, rel)
+        except (ValueError, OSError, RuntimeError):
+            return None
+
     detected_paths: list[str] = []
     facts = {
         "repository_root": _candidate_fact(".", "Inferred", "path:."),
@@ -432,13 +475,13 @@ def bootstrap_project(repo_root: Path, output: Path | None = None, force: bool =
 
     source_candidates = ["src", "app", "lib", "services", "packages", "apps", "backend", "frontend"]
     for rel in source_candidates:
-        if (repo_root / rel).is_dir():
+        if inside(rel) is not None and inside(rel).is_dir():
             facts["primary_source"] = _candidate_fact(rel, "Inferred", f"path:{rel}")
             detected_paths.append(rel)
             break
 
-    package_json = repo_root / "package.json"
-    if package_json.is_file():
+    package_json = inside("package.json")
+    if package_json is not None and package_json.is_file():
         detected_paths.append("package.json")
         try:
             package = load_json(package_json)
@@ -457,8 +500,8 @@ def bootstrap_project(repo_root: Path, output: Path | None = None, force: bool =
         if isinstance(node, str) and node.strip():
             facts["runtime"] = _candidate_fact(node.strip(), "Inferred", f"value-source:package.json::{node.strip()}")
 
-    makefile = repo_root / "Makefile"
-    if makefile.is_file():
+    makefile = inside("Makefile")
+    if makefile is not None and makefile.is_file():
         detected_paths.append("Makefile")
         if facts["build_command"]["status"] == "Unknown":
             cmd = _makefile_recipe(makefile, "build")
@@ -478,8 +521,8 @@ def bootstrap_project(repo_root: Path, output: Path | None = None, force: bool =
     ]
     if facts["runtime"]["status"] == "Unknown":
         for rel, extractor in runtime_sources:
-            path = repo_root / rel
-            if path.is_file():
+            path = inside(rel)
+            if path is not None and path.is_file():
                 detected_paths.append(rel)
                 try:
                     literal = extractor(path.read_text(encoding="utf-8"))
@@ -488,8 +531,8 @@ def bootstrap_project(repo_root: Path, output: Path | None = None, force: bool =
                 if literal:
                     facts["runtime"] = _candidate_fact(literal, "Inferred", f"value-source:{rel}::{literal}")
                     break
-    pyproject = repo_root / "pyproject.toml"
-    if pyproject.is_file():
+    pyproject = inside("pyproject.toml")
+    if pyproject is not None and pyproject.is_file():
         detected_paths.append("pyproject.toml")
         if facts["runtime"]["status"] == "Unknown":
             try:
@@ -503,11 +546,11 @@ def bootstrap_project(repo_root: Path, output: Path | None = None, force: bool =
 
     components: list[dict] = []
     for parent in ["services", "packages", "apps"]:
-        base = repo_root / parent
-        if not base.is_dir():
+        base = inside(parent)
+        if base is None or not base.is_dir():
             continue
         for child in sorted(base.iterdir()):
-            if child.is_dir() and not child.name.startswith("."):
+            if child.is_dir() and not child.name.startswith(".") and inside(str(child)) is not None:
                 rel = str(child.relative_to(repo_root)).replace("\\", "/")
                 components.append({
                     "name": child.name,

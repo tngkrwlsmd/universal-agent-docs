@@ -40,7 +40,16 @@ HARD_ACTION_SIGNATURES = (
 _RM_SIGNATURE = re.compile(r"(?<!\w)rm\s+([^;&|\n]+)", re.I)
 _RM_OPTION = re.compile(r"^(?:--recursive|--force|-[a-zA-Z]+)$")
 _GENERATED_DELETE_TARGET = re.compile(r"^(?:\./)?(?:build|dist|coverage|out|target|\.cache)(?:/)?$", re.I)
-_KUBECTL_DELETE_SIGNATURE = re.compile(r"\bkubectl\s+delete\s+([a-z0-9.-]+(?:,[a-z0-9.-]+)*)\b", re.I)
+_KUBECTL_OPTIONS = r"""(?:(?:-n|--namespace|--context|--kubeconfig|--cluster|--user|--server)(?:=|\s+)(?:"[^"]*"|'[^']*'|[^\s;&|]+)\s+|--all-namespaces\s+)*"""
+_KUBECTL_DELETE_SIGNATURE = re.compile(
+    r"\bkubectl\s+" + _KUBECTL_OPTIONS + r"delete\s+" + _KUBECTL_OPTIONS
+    + r"([a-z0-9.-]+(?:,[a-z0-9.-]+)*)\b", re.I)
+# Only suppress plainly literal echo/printf arguments. Shell expansions,
+# substitutions, redirections and executable wrappers remain visible.
+_LITERAL_OUTPUT = re.compile(
+    r"""(^|[;&|\n])\s*(?:echo|printf)\s+(?:(?:'[^']*'|"[^"$`]*"|[-\w./:%]+)(?:[ \t]+|(?=[;&|\n]|$)))+(?=[;&|\n]|$)""",
+    re.I,
+)
 
 
 def infer_hard_action_operations(text: str) -> list[str]:
@@ -51,6 +60,7 @@ def infer_hard_action_operations(text: str) -> list[str]:
     Kubernetes pod deletion is treated as a bounded resource change; deleting any other
     resource kind is classified as cloud.resource_delete.
     """
+    text = _LITERAL_OUTPUT.sub(lambda match: match.group(1), text)
     operations = [operation for pattern, operation in HARD_ACTION_SIGNATURES if pattern.search(text)]
 
     for rm_match in _RM_SIGNATURE.finditer(text):
@@ -65,8 +75,7 @@ def infer_hard_action_operations(text: str) -> list[str]:
                 break
             options.append(token)
         recursive = any(o == "--recursive" or (not o.startswith("--") and "r" in o.casefold()) for o in options)
-        force = any(o == "--force" or (not o.startswith("--") and "f" in o) for o in options)
-        if not (recursive and force):
+        if not recursive:
             continue
         raw_target = " ".join(targets).strip().strip("'\"")
         operation = "filesystem.generated_delete" if _GENERATED_DELETE_TARGET.fullmatch(raw_target) else "filesystem.delete"
